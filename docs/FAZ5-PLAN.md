@@ -1,6 +1,6 @@
 # Faz 5 Çalışma Planı: Hatırlatıcılar, Tekrar, Etiketler ve Akıllı Ajanda
 
-> Durum: Plan (henüz kod yazılmadı) · Hazırlanma: 8 Aralık 2026
+> Durum: Uygulandı (dal: claude/project-thread-s9h3wd), TestFlight bekliyor · Hazırlanma: 8 Aralık 2026
 > Hedef sürüm: **0.5.0**, tek TestFlight derlemesi olarak çıkacak.
 
 ## 1. Özet
