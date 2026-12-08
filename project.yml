@@ -1,0 +1,91 @@
+# XcodeGen proje tanımı. Ajan.xcodeproj bu dosyadan üretilir; repoya eklenmez.
+# Üretmek için (macOS): xcodegen generate
+name: Ajan
+options:
+  bundleIdPrefix: com.hafifdombilimsi
+  deploymentTarget:
+    iOS: "26.0"
+  developmentLanguage: tr
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: ${APPLE_TEAM_ID}
+    TARGETED_DEVICE_FAMILY: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+
+packages:
+  AjandaCore:
+    path: Packages/AjandaCore
+
+targets:
+  Ajan:
+    type: application
+    platform: iOS
+    sources:
+      - App
+      - Shared
+    dependencies:
+      - package: AjandaCore
+      - target: AjanWidgets
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Ajan
+        CFBundleDevelopmentRegion: tr
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        ITSAppUsesNonExemptEncryption: false
+    entitlements:
+      path: App/Ajan.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.hafifdombilimsi.ajan
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.hafifdombilimsi.ajan
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+
+  AjanWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Widgets
+      - Shared
+    dependencies:
+      - package: AjandaCore
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: Ajan
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Widgets/AjanWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.hafifdombilimsi.ajan
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.hafifdombilimsi.ajan.widgets
+
+schemes:
+  Ajan:
+    build:
+      targets:
+        Ajan: all
+        AjanWidgets: all
+    archive:
+      config: Release

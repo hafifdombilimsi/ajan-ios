@@ -1,0 +1,16 @@
+# AjandaCore (saf Swift) testleri: her push ve PR'da Linux'ta hızlıca çalışır.
+name: Core testleri
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    container: swift:6.2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Testler
+        working-directory: Packages/AjandaCore
+        run: swift test

@@ -1,0 +1,172 @@
+{
+  "version": 1,
+  "source": "Diyanet İşleri Başkanlığı dini günler takvimi (2027 için Milli Gazete ve CNN Türk üzerinden, Kasım 2026)",
+  "coveredYears": [
+    2026,
+    2027
+  ],
+  "holidays": [
+    {
+      "date": "2026-03-19",
+      "name": "Ramazan Bayramı Arifesi",
+      "kind": "halfDay",
+      "category": "religiousHoliday"
+    },
+    {
+      "date": "2026-03-20",
+      "name": "Ramazan Bayramı 1. Gün",
+      "kind": "fullDay",
+      "category": "religiousHoliday"
+    },
+    {
+      "date": "2026-03-21",
+      "name": "Ramazan Bayramı 2. Gün",
+      "kind": "fullDay",
+      "category": "religiousHoliday"
+    },
+    {
+      "date": "2026-03-22",
+      "name": "Ramazan Bayramı 3. Gün",
+      "kind": "fullDay",
+      "category": "religiousHoliday"
+    },
+    {
+      "date": "2026-05-26",
+      "name": "Kurban Bayramı Arifesi",
+      "kind": "halfDay",
+      "category": "religiousHoliday"
+    },
+    {
+      "date": "2026-05-27",
+      "name": "Kurban Bayramı 1. Gün",
+      "kind": "fullDay",
+      "category": "religiousHoliday"
+    },
+    {
+      "date": "2026-05-28",
+      "name": "Kurban Bayramı 2. Gün",
+      "kind": "fullDay",
+      "category": "religiousHoliday"
+    },
+    {
+      "date": "2026-05-29",
+      "name": "Kurban Bayramı 3. Gün",
+      "kind": "fullDay",
+      "category": "religiousHoliday"
+    },
+    {
+      "date": "2026-05-30",
+      "name": "Kurban Bayramı 4. Gün",
+      "kind": "fullDay",
+      "category": "religiousHoliday"
+    },
+    {
+      "date": "2026-12-10",
+      "name": "Üç Ayların Başlangıcı",
+      "kind": "observance",
+      "category": "religiousDay"
+    },
+    {
+      "date": "2027-03-08",
+      "name": "Ramazan Bayramı Arifesi",
+      "kind": "halfDay",
+      "category": "religiousHoliday"
+    },
+    {
+      "date": "2027-03-09",
+      "name": "Ramazan Bayramı 1. Gün",
+      "kind": "fullDay",
+      "category": "religiousHoliday"
+    },
+    {
+      "date": "2027-03-10",
+      "name": "Ramazan Bayramı 2. Gün",
+      "kind": "fullDay",
+      "category": "religiousHoliday"
+    },
+    {
+      "date": "2027-03-11",
+      "name": "Ramazan Bayramı 3. Gün",
+      "kind": "fullDay",
+      "category": "religiousHoliday"
+    },
+    {
+      "date": "2027-05-15",
+      "name": "Kurban Bayramı Arifesi",
+      "kind": "halfDay",
+      "category": "religiousHoliday"
+    },
+    {
+      "date": "2027-05-16",
+      "name": "Kurban Bayramı 1. Gün",
+      "kind": "fullDay",
+      "category": "religiousHoliday"
+    },
+    {
+      "date": "2027-05-17",
+      "name": "Kurban Bayramı 2. Gün",
+      "kind": "fullDay",
+      "category": "religiousHoliday"
+    },
+    {
+      "date": "2027-05-18",
+      "name": "Kurban Bayramı 3. Gün",
+      "kind": "fullDay",
+      "category": "religiousHoliday"
+    },
+    {
+      "date": "2027-05-19",
+      "name": "Kurban Bayramı 4. Gün",
+      "kind": "fullDay",
+      "category": "religiousHoliday"
+    },
+    {
+      "date": "2027-02-08",
+      "name": "Ramazan Başlangıcı",
+      "kind": "observance",
+      "category": "religiousDay"
+    },
+    {
+      "date": "2027-03-05",
+      "name": "Kadir Gecesi",
+      "kind": "observance",
+      "category": "religiousDay"
+    },
+    {
+      "date": "2027-06-06",
+      "name": "Hicri Yılbaşı",
+      "kind": "observance",
+      "category": "religiousDay"
+    },
+    {
+      "date": "2027-06-15",
+      "name": "Aşure Günü",
+      "kind": "observance",
+      "category": "religiousDay"
+    },
+    {
+      "date": "2027-08-13",
+      "name": "Mevlid Kandili",
+      "kind": "observance",
+      "category": "religiousDay"
+    },
+    {
+      "date": "2027-11-29",
+      "name": "Üç Ayların Başlangıcı",
+      "kind": "observance",
+      "category": "religiousDay"
+    },
+    {
+      "date": "2027-12-02",
+      "name": "Regaip Kandili",
+      "kind": "observance",
+      "category": "religiousDay"
+    },
+    {
+      "date": "2027-12-24",
+      "name": "Miraç Kandili",
+      "kind": "observance",
+      "category": "religiousDay"
+    }
+  ]
+}
