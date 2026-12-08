@@ -17,7 +17,7 @@ struct AjanApp: App {
         }
         .modelContainer(AjanStore.shared)
         .backgroundTask(.appRefresh(AppMaintenance.refreshTaskID)) {
-            await AppMaintenance.run(context: AjanStore.shared.mainContext, force: true)
+            await AppMaintenance.runInBackground()
         }
     }
 }

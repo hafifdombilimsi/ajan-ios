@@ -7,6 +7,7 @@ import WidgetKit
 import AjandaCore
 
 /// Bildirim eylemleri ve arka plan yenilemesi.
+@MainActor
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
@@ -84,6 +85,11 @@ final class DeepLinkInbox {
 enum AppMaintenance {
     static let refreshTaskID = "com.hafifdombilimsi.ajan.refresh"
     private static var lastRun: Date = .distantPast
+
+    /// Arka plan yenilemesi (BGAppRefreshTask)
+    static func runInBackground() async {
+        await run(context: AjanStore.shared.mainContext, force: true)
+    }
 
     static func run(context: ModelContext, force: Bool = false) async {
         guard force || Date().timeIntervalSince(lastRun) > 20 else { return }

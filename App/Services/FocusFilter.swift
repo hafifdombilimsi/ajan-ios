@@ -29,6 +29,7 @@ struct AjanFocusFilter: SetFocusFilterIntent {
         return FocusFilterAppContext(notificationFilterPredicate: NSCompoundPredicate(orPredicateWithSubpredicates: preds))
     }
 
+    @MainActor
     func perform() async throws -> some IntentResult {
         let uids = (tags ?? []).map(\.id)
         let d = AppGroup.defaults
