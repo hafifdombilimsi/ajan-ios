@@ -19,5 +19,5 @@ jobs:
           export ASC_KEY_ID_CLEAN=$(printf '%s' "$ASC_KEY_ID" | tr -d '[:space:]')
           export ASC_ISSUER_ID_CLEAN=$(printf '%s' "$ASC_ISSUER_ID" | tr -d '[:space:]')
           pip install --quiet pyjwt cryptography
-          python3 ci/inspect.py
+          python3 ci/apple_check.py
           rm -rf "$RUNNER_TEMP/keys"
