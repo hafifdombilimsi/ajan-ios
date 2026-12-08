@@ -5,6 +5,10 @@ import AjandaCore
 
 @main
 struct AjanApp: App {
+    init() {
+        SyncMonitor.shared.start()
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -61,7 +65,10 @@ struct RootView: View {
         .tabViewStyle(.sidebarAdaptable)
         .tabBarMinimizeBehavior(.onScrollDown)
         .environment(nav)
-        .task { seedIfNeeded() }
+        .task {
+            seedIfNeeded()
+            removeDuplicateOrganizations()
+        }
         .onOpenURL { nav.handle($0) }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
@@ -73,12 +80,23 @@ struct RootView: View {
                 }
                 // Gece yarısı geçtiyse "bugün" sayfası bugüne kaysın
                 if nav.selectedDay == .today().adding(days: -1) { nav.selectedDay = .today() }
+                removeDuplicateOrganizations()
             case .background:
                 try? context.save()
                 AppGroup.reloadWidgets()
             default:
                 break
             }
+        }
+    }
+
+    /// İki cihaz da başlangıç kurumlarını eklemişse iCloud birleşmesinden sonra çiftleri temizler.
+    private func removeDuplicateOrganizations() {
+        guard let orgs = try? context.fetch(FetchDescriptor<OrgEntry>(sortBy: [SortDescriptor(\.createdAt)])) else { return }
+        var seen = Set<String>()
+        for org in orgs {
+            let key = TurkishText.fold(org.shortName)
+            if seen.contains(key) { context.delete(org) } else { seen.insert(key) }
         }
     }
 

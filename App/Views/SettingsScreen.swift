@@ -20,6 +20,7 @@ struct SettingsScreen: View {
     @State private var message: String?
     @Environment(\.dismiss) private var dismiss
     @State private var editingOrg: OrgEntry?
+    private let sync = SyncMonitor.shared
     @State private var addingOrg = false
 
     var body: some View {
@@ -95,6 +96,22 @@ struct SettingsScreen: View {
                     Text("Takvim")
                 } footer: {
                     Text("Açıkken Gün ekranında o günün takvim etkinlikleri salt okunur olarak listelenir.")
+                }
+
+                Section {
+                    LabeledContent("Hesap", value: sync.accountStatus)
+                    if sync.inProgress {
+                        LabeledContent("Durum") { ProgressView() }
+                    } else if let date = sync.lastSuccess {
+                        LabeledContent("Son eşitleme", value: date.formatted(date: .abbreviated, time: .shortened))
+                    }
+                    if let error = sync.lastError {
+                        Text(error).font(.caption).foregroundStyle(.red)
+                    }
+                } header: {
+                    Text("iCloud")
+                } footer: {
+                    Text("Veriler iCloud hesabındaki özel alana eşitlenir; aynı Apple kimliğiyle açılan iPhone ve iPad'de görünür.")
                 }
 
                 Section {

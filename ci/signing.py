@@ -16,6 +16,7 @@ RUN = os.environ.get("GITHUB_RUN_ID", "local")
 
 
 APP_GROUP = "group.com.hafifdombilimsi.ajan"
+CLOUD = "iCloud.com.hafifdombilimsi.ajan"
 
 
 def token():
@@ -110,11 +111,23 @@ def setup():
         found = [b for b in found if b["attributes"]["identifier"] == ident]
         if not found:
             sys.exit(f"::error::Bundle ID kayıtlı değil: {ident}")
+        if label == "APP":
+            caps = [c["attributes"]["capabilityType"]
+                    for c in api("GET", f"/v1/bundleIds/{found[0]['id']}/bundleIdCapabilities")["data"]]
+            if "PUSH_NOTIFICATIONS" not in caps:
+                # iCloud eşitlemesinin anlık bildirimleri için; profil yeniden oluşturulur
+                api("POST", "/v1/bundleIdCapabilities", {"data": {"type": "bundleIdCapabilities",
+                    "attributes": {"capabilityType": "PUSH_NOTIFICATIONS"},
+                    "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": found[0]["id"]}}}}})
+                print("Push bildirimleri yeteneği açıldı:", ident)
         name = f"Ajan CI {label}"
         prof = None
         for p in api("GET", f"/v1/profiles?filter[name]={urllib.parse.quote(name)}&limit=20")["data"]:
             linked = api("GET", f"/v1/profiles/{p['id']}/certificates")["data"]
-            has_group = APP_GROUP.encode() in base64.b64decode(p["attributes"].get("profileContent") or "")
+            content_raw = base64.b64decode(p["attributes"].get("profileContent") or "")
+            has_group = APP_GROUP.encode() in content_raw
+            if label == "APP":
+                has_group = has_group and b"aps-environment" in content_raw and CLOUD.encode() in content_raw
             if p["attributes"]["profileState"] == "ACTIVE" and any(c["id"] == cert["id"] for c in linked) and has_group:
                 prof = p
                 print("Profil yeniden kullanılıyor:", name)

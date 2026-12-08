@@ -25,18 +25,27 @@ enum AjanStore {
 
     private static var isApp: Bool { Bundle.main.bundleURL.pathExtension == "app" }
 
+    static let cloudContainer = "iCloud.com.hafifdombilimsi.ajan"
+
+    /// Uygulama iCloud (CloudKit özel veritabanı) ile eşitler; widget aynı depoyu yerelde okur/yazar,
+    /// değişikliklerini uygulama bir sonraki açılışta iCloud'a gönderir.
     static func make() -> ModelContainer {
         let schema = Schema(AjanSchema.models)
-        let config: ModelConfiguration
-        if let group = AppGroup.containerURL {
-            if isApp { migrateFromSandbox(to: group) }
-            config = ModelConfiguration(schema: schema, groupContainer: .identifier(AppGroup.identifier),
-                                        cloudKitDatabase: .none)
-        } else {
-            config = ModelConfiguration(schema: schema, cloudKitDatabase: .none)
+        let cloud: ModelConfiguration.CloudKitDatabase = isApp ? .private(cloudContainer) : .none
+        func config(_ db: ModelConfiguration.CloudKitDatabase) -> ModelConfiguration {
+            if let group = AppGroup.containerURL {
+                if isApp { migrateFromSandbox(to: group) }
+                return ModelConfiguration(schema: schema, groupContainer: .identifier(AppGroup.identifier),
+                                          cloudKitDatabase: db)
+            }
+            return ModelConfiguration(schema: schema, cloudKitDatabase: db)
+        }
+        if let container = try? ModelContainer(for: schema, configurations: config(cloud)) {
+            return container
         }
         do {
-            return try ModelContainer(for: schema, configurations: config)
+            // iCloud kullanılamıyorsa yerel depoyla devam
+            return try ModelContainer(for: schema, configurations: config(.none))
         } catch {
             fatalError("Veri deposu açılamadı: \(error)")
         }
