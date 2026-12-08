@@ -1,0 +1,167 @@
+// SwiftData -> NSPersistentCloudKitContainer şeması (iCloud.com.hafifdombilimsi.ajan).
+// Modeller (Shared/Models.swift) değişirse burası da güncellenir; alan silinmez, sadece eklenir.
+DEFINE SCHEMA
+
+    RECORD TYPE CD_AgendaItem (
+        "___createTime" TIMESTAMP SORTABLE,
+        "___createdBy" REFERENCE,
+        "___etag" STRING,
+        "___modTime" TIMESTAMP SORTABLE,
+        "___modifiedBy" REFERENCE,
+        "___recordID" REFERENCE QUERYABLE,
+        CD_entityName STRING,
+        CD_uid STRING,
+        CD_uid_ckAsset ASSET,
+        CD_title STRING,
+        CD_title_ckAsset ASSET,
+        CD_dayISO STRING,
+        CD_dayISO_ckAsset ASSET,
+        CD_minuteOfDay INT64,
+        CD_statusRaw STRING,
+        CD_statusRaw_ckAsset ASSET,
+        CD_orgShortName STRING,
+        CD_orgShortName_ckAsset ASSET,
+        CD_order INT64,
+        CD_movedFromISO STRING,
+        CD_movedFromISO_ckAsset ASSET,
+        CD_createdAt TIMESTAMP,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE CD_DayNote (
+        "___createTime" TIMESTAMP SORTABLE,
+        "___createdBy" REFERENCE,
+        "___etag" STRING,
+        "___modTime" TIMESTAMP SORTABLE,
+        "___modifiedBy" REFERENCE,
+        "___recordID" REFERENCE QUERYABLE,
+        CD_entityName STRING,
+        CD_dayISO STRING,
+        CD_dayISO_ckAsset ASSET,
+        CD_text STRING,
+        CD_text_ckAsset ASSET,
+        CD_water INT64,
+        CD_updatedAt TIMESTAMP,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE CD_LeaveEntry (
+        "___createTime" TIMESTAMP SORTABLE,
+        "___createdBy" REFERENCE,
+        "___etag" STRING,
+        "___modTime" TIMESTAMP SORTABLE,
+        "___modifiedBy" REFERENCE,
+        "___recordID" REFERENCE QUERYABLE,
+        CD_entityName STRING,
+        CD_startISO STRING,
+        CD_startISO_ckAsset ASSET,
+        CD_endISO STRING,
+        CD_endISO_ckAsset ASSET,
+        CD_typeRaw STRING,
+        CD_typeRaw_ckAsset ASSET,
+        CD_note STRING,
+        CD_note_ckAsset ASSET,
+        CD_createdAt TIMESTAMP,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE CD_OrgEntry (
+        "___createTime" TIMESTAMP SORTABLE,
+        "___createdBy" REFERENCE,
+        "___etag" STRING,
+        "___modTime" TIMESTAMP SORTABLE,
+        "___modifiedBy" REFERENCE,
+        "___recordID" REFERENCE QUERYABLE,
+        CD_entityName STRING,
+        CD_name STRING,
+        CD_name_ckAsset ASSET,
+        CD_shortName STRING,
+        CD_shortName_ckAsset ASSET,
+        CD_colorHex STRING,
+        CD_colorHex_ckAsset ASSET,
+        CD_createdAt TIMESTAMP,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE CD_WorkedWeekend (
+        "___createTime" TIMESTAMP SORTABLE,
+        "___createdBy" REFERENCE,
+        "___etag" STRING,
+        "___modTime" TIMESTAMP SORTABLE,
+        "___modifiedBy" REFERENCE,
+        "___recordID" REFERENCE QUERYABLE,
+        CD_entityName STRING,
+        CD_dayISO STRING,
+        CD_dayISO_ckAsset ASSET,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE CD_PageScan (
+        "___createTime" TIMESTAMP SORTABLE,
+        "___createdBy" REFERENCE,
+        "___etag" STRING,
+        "___modTime" TIMESTAMP SORTABLE,
+        "___modifiedBy" REFERENCE,
+        "___recordID" REFERENCE QUERYABLE,
+        CD_entityName STRING,
+        CD_dayISO STRING,
+        CD_dayISO_ckAsset ASSET,
+        CD_imageData BYTES,
+        CD_imageData_ckAsset ASSET,
+        CD_ocrText STRING,
+        CD_ocrText_ckAsset ASSET,
+        CD_createdAt TIMESTAMP,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE CD_Habit (
+        "___createTime" TIMESTAMP SORTABLE,
+        "___createdBy" REFERENCE,
+        "___etag" STRING,
+        "___modTime" TIMESTAMP SORTABLE,
+        "___modifiedBy" REFERENCE,
+        "___recordID" REFERENCE QUERYABLE,
+        CD_entityName STRING,
+        CD_uid STRING,
+        CD_uid_ckAsset ASSET,
+        CD_name STRING,
+        CD_name_ckAsset ASSET,
+        CD_symbol STRING,
+        CD_symbol_ckAsset ASSET,
+        CD_colorHex STRING,
+        CD_colorHex_ckAsset ASSET,
+        CD_order INT64,
+        CD_createdAt TIMESTAMP,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE CD_HabitCheck (
+        "___createTime" TIMESTAMP SORTABLE,
+        "___createdBy" REFERENCE,
+        "___etag" STRING,
+        "___modTime" TIMESTAMP SORTABLE,
+        "___modifiedBy" REFERENCE,
+        "___recordID" REFERENCE QUERYABLE,
+        CD_entityName STRING,
+        CD_habitUID STRING,
+        CD_habitUID_ckAsset ASSET,
+        CD_dayISO STRING,
+        CD_dayISO_ckAsset ASSET,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
