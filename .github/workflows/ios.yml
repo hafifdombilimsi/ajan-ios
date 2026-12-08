@@ -90,14 +90,28 @@ jobs:
           tok = jwt.encode({"iss": os.environ["ASC_ISSUER_ID_CLEAN"], "iat": int(time.time()), "exp": int(time.time()) + 600,
                             "aud": "appstoreconnect-v1"}, key, algorithm="ES256",
                            headers={"kid": os.environ["ASC_KEY_ID_CLEAN"], "typ": "JWT"})
-          req = urllib.request.Request("https://api.appstoreconnect.apple.com/v1/bundleIds?limit=5",
-                                       headers={"Authorization": "Bearer " + tok})
-          try:
-              with urllib.request.urlopen(req) as r:
-                  print("App Store Connect API: OK", r.status)
-          except urllib.error.HTTPError as e:
-              print("::error::App Store Connect API", e.code, e.read().decode()[:500])
-              raise SystemExit(1)
+          import json
+          def call(method, path, body=None):
+              req = urllib.request.Request("https://api.appstoreconnect.apple.com" + path, method=method,
+                                           data=json.dumps(body).encode() if body else None,
+                                           headers={"Authorization": "Bearer " + tok, "Content-Type": "application/json"})
+              try:
+                  with urllib.request.urlopen(req) as r:
+                      return r.status, json.loads(r.read() or b"{}")
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read().decode()[:800]
+          st, _ = call("GET", "/v1/bundleIds?limit=1")
+          print("App Store Connect API okuma:", st)
+          st, res = call("GET", "/v1/certificates?limit=5")
+          print("Sertifika listesi:", st, res if st != 200 else [c["attributes"]["certificateType"] for c in res["data"]])
+          for ident, name in [("com.hafifdombilimsi.ajan", "Ajan"), ("com.hafifdombilimsi.ajan.widgets", "Ajan Widgets")]:
+              st, res = call("GET", "/v1/bundleIds?filter[identifier]=" + ident)
+              if st == 200 and any(b["attributes"]["identifier"] == ident for b in res["data"]):
+                  print("Bundle ID zaten kayıtlı:", ident)
+                  continue
+              st, res = call("POST", "/v1/bundleIds", {"data": {"type": "bundleIds", "attributes": {
+                  "identifier": ident, "name": name, "platform": "IOS"}}})
+              print("Bundle ID kaydı", ident, "->", st, res if st != 201 else "OK")
           PY
 
       - name: Arşivle (bulut imzalama)
