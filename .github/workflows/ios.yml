@@ -114,32 +114,53 @@ jobs:
               print("Bundle ID kaydı", ident, "->", st, res if st != 201 else "OK")
           PY
 
-      - name: Arşivle (bulut imzalama)
+      - name: Geçici sertifika ve profiller
+        if: steps.check.outputs.ready == 'true'
+        env:
+          ASC_KEY_PATH: ${{ runner.temp }}/keys/AuthKey.p8
+        run: python3 ci/signing.py setup
+
+      - name: Proje üret (profillerle)
+        if: steps.check.outputs.ready == 'true'
+        run: xcodegen generate
+
+      - name: Arşivle
         if: steps.check.outputs.ready == 'true'
         run: |
           xcodebuild archive \
             -project Ajan.xcodeproj -scheme Ajan \
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/Ajan.xcarchive" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey.p8" \
-            -authenticationKeyID "$ASC_KEY_ID_CLEAN" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID_CLEAN" \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="Apple Distribution" \
+            OTHER_CODE_SIGN_FLAGS="--keychain $CI_KEYCHAIN" \
             CURRENT_PROJECT_VERSION=${{ github.run_number }}
+
+      - name: IPA üret
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/Ajan.xcarchive" \
+            -exportOptionsPlist "$EXPORT_OPTIONS" \
+            -exportPath "$RUNNER_TEMP/export"
+          ls -la "$RUNNER_TEMP/export"
 
       - name: TestFlight'a yükle
         if: steps.check.outputs.ready == 'true'
         run: |
-          /usr/libexec/PlistBuddy -c "Add :teamID string $APPLE_TEAM_ID" ExportOptions.plist
-          xcodebuild -exportArchive \
-            -archivePath "$RUNNER_TEMP/Ajan.xcarchive" \
-            -exportOptionsPlist ExportOptions.plist \
-            -exportPath "$RUNNER_TEMP/export" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey.p8" \
-            -authenticationKeyID "$ASC_KEY_ID_CLEAN" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID_CLEAN"
+          mkdir -p ~/.appstoreconnect/private_keys
+          cp "$RUNNER_TEMP/keys/AuthKey.p8" ~/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID_CLEAN}.p8
+          xcrun altool --upload-app -t ios -f "$RUNNER_TEMP/export/Ajan.ipa" \
+            --apiKey "$ASC_KEY_ID_CLEAN" --apiIssuer "$ASC_ISSUER_ID_CLEAN"
+
+      - name: Temizlik (sertifikayı iptal et)
+        if: always() && steps.check.outputs.ready == 'true'
+        env:
+          ASC_KEY_PATH: ${{ runner.temp }}/keys/AuthKey.p8
+        run: |
+          python3 ci/signing.py cleanup || true
+          [ -n "$CI_KEYCHAIN" ] && security delete-keychain "$CI_KEYCHAIN" || true
 
       - name: Anahtarı sil
         if: always()
-        run: rm -rf "$RUNNER_TEMP/keys"
+        run: rm -rf "$RUNNER_TEMP/keys" ~/.appstoreconnect
