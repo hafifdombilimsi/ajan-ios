@@ -39,6 +39,6 @@ struct HolidayEngineTests {
     @Test func estimatesYearsWithoutData() {
         let list = engine.holidays(in: 2029).filter { $0.category == .religiousHoliday }
         #expect(list.count == 9) // 2 arife + 3 + 4 gün
-        #expect(list.allSatisfy(\.isEstimated))
+        #expect(list.allSatisfy { $0.isEstimated })
     }
 }
