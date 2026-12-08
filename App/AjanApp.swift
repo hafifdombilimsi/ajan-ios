@@ -5,6 +5,8 @@ import AjandaCore
 
 @main
 struct AjanApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+
     init() {
         SyncMonitor.shared.start()
     }
@@ -14,6 +16,9 @@ struct AjanApp: App {
             RootView()
         }
         .modelContainer(AjanStore.shared)
+        .backgroundTask(.appRefresh(AppMaintenance.refreshTaskID)) {
+            await AppMaintenance.runInBackground()
+        }
     }
 }
 
@@ -24,6 +29,10 @@ final class Navigator {
     var selectedDay: CivilDate = .today()
     /// Kontrol Merkezi / widget'tan gelince hızlı ekleme alanına odaklan
     var focusQuickAdd = false
+    /// Akşam kapanışı sayfası
+    var showReview = false
+    /// Kısa bilgi şeridi ("Görev → 9 Aralık")
+    var toast: String?
 
     func open(_ day: CivilDate) {
         selectedDay = day
@@ -40,16 +49,23 @@ final class Navigator {
         case "add":
             open(.today())
             focusQuickAdd = true
+        case "review":
+            open(.today())
+            showReview = true
+        case "search":
+            selectedTab = .search
         default:
             break
         }
     }
 }
 
-enum AppTab: Hashable { case day, week, month, leave, summary }
+enum AppTab: Hashable { case day, week, month, leave, summary, search }
 
 struct RootView: View {
     @State private var nav = Navigator()
+    private let inbox = DeepLinkInbox.shared
+    private let sync = SyncMonitor.shared
     @Environment(\.modelContext) private var context
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(SettingsKey.didSeedOrganizations, store: AppGroup.defaults) private var didSeed = false
@@ -61,6 +77,7 @@ struct RootView: View {
             Tab("Ay", systemImage: "calendar", value: AppTab.month) { MonthScreen() }
             Tab("İzin", systemImage: "beach.umbrella", value: AppTab.leave) { LeaveScreen() }
             Tab("Özet", systemImage: "chart.bar.xaxis", value: AppTab.summary) { SummaryScreen() }
+            Tab(value: AppTab.search, role: .search) { SearchScreen() }
         }
         .tabViewStyle(.sidebarAdaptable)
         .tabBarMinimizeBehavior(.onScrollDown)
@@ -68,8 +85,34 @@ struct RootView: View {
         .task {
             seedIfNeeded()
             removeDuplicateOrganizations()
+            await AppMaintenance.run(context: context, force: true)
         }
         .onOpenURL { nav.handle($0) }
+        .onChange(of: inbox.url) { _, url in
+            if let url { nav.handle(url); inbox.url = nil }
+        }
+        .onChange(of: sync.importCount) {
+            Task {
+                try? await Task.sleep(for: .seconds(2))
+                await AppMaintenance.run(context: context)
+            }
+        }
+        .sheet(isPresented: $nav.showReview) { EveningReviewSheet() }
+        .overlay(alignment: .top) {
+            if let toast = nav.toast {
+                Text(toast)
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .glassEffect(.regular, in: Capsule())
+                    .padding(.top, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .task {
+                        try? await Task.sleep(for: .seconds(2.5))
+                        withAnimation { nav.toast = nil }
+                    }
+            }
+        }
+        .animation(.snappy, value: nav.toast)
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active:
@@ -81,9 +124,11 @@ struct RootView: View {
                 // Gece yarısı geçtiyse "bugün" sayfası bugüne kaysın
                 if nav.selectedDay == .today().adding(days: -1) { nav.selectedDay = .today() }
                 removeDuplicateOrganizations()
+                Task { await AppMaintenance.run(context: context) }
             case .background:
                 try? context.save()
                 AppGroup.reloadWidgets()
+                Task { await NotificationScheduler.rebuild(context: context) }
             default:
                 break
             }
@@ -122,5 +167,8 @@ struct AjanShortcuts: AppShortcutsProvider {
         AppShortcut(intent: TodaySummaryIntent(),
                     phrases: ["\(.applicationName) bugün ne var", "\(.applicationName)'da bugün ne var"],
                     shortTitle: "Bugün ne var?", systemImageName: "list.bullet")
+        AppShortcut(intent: CarryOverIntent(),
+                    phrases: ["\(.applicationName) kalan işleri taşı", "\(.applicationName) dünden kalanları taşı"],
+                    shortTitle: "Kalanları taşı", systemImageName: "arrow.uturn.down")
     }
 }

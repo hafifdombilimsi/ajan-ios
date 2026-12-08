@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import EventKit
 import AjandaCore
 
 /// Hafta sekmesi. Dikeyde günler alt alta; telefon yan çevrilince ajandadaki gibi 7 sütun.
@@ -58,6 +59,11 @@ struct WeekContent: View {
     @Query private var orgs: [OrgEntry]
     @Query private var worked: [WorkedWeekend]
     @AppStorage(SettingsKey.disabledHolidayCategories, store: AppGroup.defaults) private var disabledCategories = ""
+    @AppStorage(SettingsKey.tagFilter, store: AppGroup.defaults) private var tagFilter = ""
+    @AppStorage(SettingsKey.focusActive, store: AppGroup.defaults) private var focusActive = false
+    @AppStorage(SettingsKey.calendarEnabled, store: AppGroup.defaults) private var calendarEnabled = false
+    @Query(sort: [SortDescriptor(\TagEntry.order)]) private var tags: [TagEntry]
+    private let calendarStore = CalendarStore.shared
 
     init(weekStart: CivilDate) {
         self.weekStart = weekStart
@@ -68,8 +74,14 @@ struct WeekContent: View {
     private var days: [CivilDate] { weekStart.weekDays }
     private var calendar: WorkCalendar { makeWorkCalendar(disabledCategories: disabledCategories, workedWeekends: worked) }
 
+    private var filter: TagFilter? {
+        if !tagFilter.isEmpty { return TagFilter(tagUIDs: [tagFilter]) }
+        return focusActive ? Prefs.focusFilter : nil
+    }
+
     private func items(on day: CivilDate) -> [AgendaItem] {
-        items.filter { $0.dayISO == day.iso }
+        let f = filter
+        return items.filter { $0.dayISO == day.iso && (f?.allows($0) ?? true) }
             .sorted { ($0.minuteOfDay ?? Int.max, $0.order) < ($1.minuteOfDay ?? Int.max, $1.order) }
     }
 
@@ -87,14 +99,28 @@ struct WeekContent: View {
             Text("\(days[0].day) \(days[0].monthName) – \(days[6].day) \(days[6].monthName) \(days[6].year)")
                 .font(.subheadline).foregroundStyle(.secondary)
                 .listRowBackground(Color.clear)
+            if !tags.isEmpty {
+                TagFilterBar(tags: tags, selection: $tagFilter)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8))
+            }
             ForEach(days, id: \.self) { day in
                 Section {
                     let list = items(on: day)
-                    if list.isEmpty {
+                    let events = calendarEnabled ? calendarStore.events(on: day) : []
+                    if list.isEmpty && events.isEmpty {
                         Text("—").foregroundStyle(.tertiary)
                     }
                     ForEach(list) { item in
                         CompactItemRow(item: item, orgs: orgs)
+                    }
+                    ForEach(events, id: \.eventIdentifier) { e in
+                        HStack(spacing: 8) {
+                            RoundedRectangle(cornerRadius: 2).fill(Color(cgColor: e.calendar.cgColor)).frame(width: 3, height: 16)
+                            Text(e.isAllDay ? "Tüm gün" : e.startDate.formatted(date: .omitted, time: .shortened))
+                                .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                            Text(e.title ?? "Etkinlik").font(.subheadline).foregroundStyle(.secondary)
+                        }
                     }
                 } header: {
                     Button { nav.open(day) } label: {
@@ -161,13 +187,18 @@ struct CompactItemRow: View {
     var body: some View {
         HStack(spacing: 10) {
             Button {
-                withAnimation(.snappy) { item.status = item.status == .done ? .open : .done }
+                withAnimation(.snappy) { AgendaOps.toggle(item) }
+                AppGroup.reloadWidgets()
+                NotificationScheduler.scheduleRebuild()
             } label: {
                 Image(systemName: item.status == .done ? "checkmark.circle.fill" : "circle")
                     .foregroundStyle(item.status == .done ? Color.accentColor : .secondary)
             }
             .buttonStyle(.plain)
             if let t = item.timeText { Text(t).font(.caption).monospacedDigit().foregroundStyle(.secondary) }
+            if let mark = item.priorityMark, item.status == .open {
+                Text(mark).font(.caption.weight(.heavy)).foregroundStyle(PriorityStyle.color(item.priority))
+            }
             Text(item.title)
                 .strikethrough(item.status == .cancelled || item.status == .moved)
                 .foregroundStyle(item.status == .open ? .primary : .secondary)

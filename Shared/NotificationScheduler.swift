@@ -1,0 +1,260 @@
+import Foundation
+import SwiftData
+import UserNotifications
+import WidgetKit
+import AjandaCore
+
+/// Yerel bildirimlerin tek planlayıcısı. Plan her seferinde sıfırdan kurulur (sabit kimliklerle),
+/// böylece silinen/tamamlanan görevin bildirimi kendiliğinden düşer.
+@MainActor
+enum NotificationScheduler {
+    enum Category {
+        static let task = "TASK"
+        static let morning = "MORNING"
+        static let evening = "EVENING"
+        static let leave = "LEAVE"
+    }
+
+    enum Action {
+        static let done = "DONE"
+        static let snoozeShort = "SNOOZE_SHORT"
+        static let snoozeLong = "SNOOZE_LONG"
+        static let tomorrow = "TOMORROW"
+        static let carryToToday = "CARRY_TODAY"
+        static let carryToTomorrow = "CARRY_TOMORROW"
+        static let review = "REVIEW"
+    }
+
+    static var center: UNUserNotificationCenter { .current() }
+
+    /// Uygulama, takvim etkinliklerini sabah özetine katmak için doldurur (widget sürecinde boş kalır).
+    static var eventLines: (@MainActor (CivilDate) -> [DigestComposer.Line])?
+
+    // MARK: Kategoriler ve izin
+
+    static func registerCategories() {
+        let short = Prefs.snoozeShort, long = Prefs.snoozeLong
+        let task = UNNotificationCategory(identifier: Category.task, actions: [
+            UNNotificationAction(identifier: Action.done, title: "Tamamla", options: [],
+                                 icon: UNNotificationActionIcon(systemImageName: "checkmark.circle")),
+            UNNotificationAction(identifier: Action.snoozeShort, title: "\(ReminderOffsets.duration(short)) sonra", options: [],
+                                 icon: UNNotificationActionIcon(systemImageName: "clock")),
+            UNNotificationAction(identifier: Action.snoozeLong, title: "\(ReminderOffsets.duration(long)) sonra", options: [],
+                                 icon: UNNotificationActionIcon(systemImageName: "clock.arrow.circlepath")),
+            UNNotificationAction(identifier: Action.tomorrow, title: "Yarın sabah", options: [],
+                                 icon: UNNotificationActionIcon(systemImageName: "sunrise")),
+        ], intentIdentifiers: [], options: [])
+        let morning = UNNotificationCategory(identifier: Category.morning, actions: [
+            UNNotificationAction(identifier: Action.carryToToday, title: "Dünden kalanları bugüne taşı", options: [],
+                                 icon: UNNotificationActionIcon(systemImageName: "arrow.uturn.down")),
+        ], intentIdentifiers: [], options: [])
+        let evening = UNNotificationCategory(identifier: Category.evening, actions: [
+            UNNotificationAction(identifier: Action.carryToTomorrow, title: "Açıkları yarına taşı", options: [],
+                                 icon: UNNotificationActionIcon(systemImageName: "arrow.right")),
+            UNNotificationAction(identifier: Action.review, title: "Gözden geçir", options: [.foreground],
+                                 icon: UNNotificationActionIcon(systemImageName: "list.bullet")),
+        ], intentIdentifiers: [], options: [])
+        let leave = UNNotificationCategory(identifier: Category.leave, actions: [], intentIdentifiers: [], options: [])
+        center.setNotificationCategories([task, morning, evening, leave])
+    }
+
+    static func isAuthorized() async -> Bool {
+        let s = await center.notificationSettings()
+        return s.authorizationStatus == .authorized || s.authorizationStatus == .provisional
+    }
+
+    static func authorizationStatus() async -> UNAuthorizationStatus {
+        await center.notificationSettings().authorizationStatus
+    }
+
+    @discardableResult
+    static func requestAuthorization() async -> Bool {
+        AppGroup.defaults.set(true, forKey: SettingsKey.askedNotificationPermission)
+        let ok = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+        if ok { await rebuild() }
+        return ok
+    }
+
+    // MARK: Plan
+
+    private static var pending: Task<Void, Never>?
+
+    /// Kısa aralıklı değişiklikleri tek planlamada toplar.
+    static func scheduleRebuild() {
+        pending?.cancel()
+        pending = Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled else { return }
+            await rebuild()
+        }
+    }
+
+    /// Bir görevin bekleyen bildirimlerini kaldırır (widget'tan tamamlanınca).
+    static func removeItem(_ uid: String) async {
+        let ids = await center.pendingNotificationRequests()
+            .filter { ($0.content.userInfo["uid"] as? String) == uid }
+            .map(\.identifier)
+        center.removePendingNotificationRequests(withIdentifiers: ids)
+        center.removeDeliveredNotifications(withIdentifiers: ids)
+    }
+
+    static func rebuild(context given: ModelContext? = nil) async {
+        guard Prefs.notificationsOnDevice else {
+            center.removeAllPendingNotificationRequests()
+            return
+        }
+        guard await isAuthorized() else { return }
+        let context = given ?? AjanStore.shared.mainContext
+        let plan = makePlan(context: context, now: LocalMoment(date: .now))
+        center.removeAllPendingNotificationRequests()
+        for n in plan {
+            try? await center.add(request(for: n))
+        }
+    }
+
+    static func request(for n: PlannedNotification) -> UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        content.title = n.title
+        content.body = n.body
+        content.sound = .default
+        content.threadIdentifier = n.kind == .task || n.kind == .snooze ? "day-\(n.at.day.iso)" : n.kind.rawValue
+        var info: [String: String] = ["kind": n.kind.rawValue, "day": n.at.day.iso]
+        if let uid = n.itemUID { info["uid"] = uid }
+        content.userInfo = info
+        switch n.kind {
+        case .task, .snooze: content.categoryIdentifier = Category.task
+        case .morning: content.categoryIdentifier = Category.morning
+        case .evening: content.categoryIdentifier = Category.evening
+        case .leave: content.categoryIdentifier = Category.leave
+        }
+        if let f = n.filterKey, !f.isEmpty { content.filterCriteria = f }
+        if n.kind == .morning || n.kind == .evening { content.relevanceScore = 0.8 }
+        let comps = DateComponents(year: n.at.day.year, month: n.at.day.month, day: n.at.day.day,
+                                   hour: n.at.hour, minute: n.at.minuteOfHour)
+        return UNNotificationRequest(identifier: n.id, content: content,
+                                     trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false))
+    }
+
+    /// Görev hatırlatmaları + 7 günlük sabah/akşam özetleri + izin uyarıları (en fazla 64).
+    static func makePlan(context: ModelContext, now: LocalMoment) -> [PlannedNotification] {
+        let today = now.day
+        let calendar = AjanCalendar.make(context: context)
+        let fromISO = today.adding(days: -max(1, Prefs.carryLookback)).iso
+        let toISO = today.adding(days: 62).iso
+        let open = ItemStatus.open.rawValue
+        let items = ((try? context.fetch(FetchDescriptor<AgendaItem>(predicate: #Predicate { $0.statusRaw == open }))) ?? [])
+            .filter { $0.dayISO >= fromISO && $0.dayISO <= toISO }
+        let tasks = items.compactMap { item -> PlannerTask? in
+            let snooze = item.snoozedUntil.map { LocalMoment(date: $0) }
+            guard !item.reminderOffsets.isEmpty || snooze != nil else { return nil }
+            return PlannerTask(uid: item.uid, title: item.title, day: item.day, minuteOfDay: item.minuteOfDay,
+                               offsets: item.offsets, snoozedUntil: snooze, context: item.orgShortName,
+                               filterKey: item.tagUIDs.isEmpty ? nil : item.tagUIDs, priority: item.priority)
+        }
+
+        var digests: [PlannedNotification] = []
+        let byDay = Dictionary(grouping: items, by: \.dayISO)
+        let lookback = Prefs.carryLookback
+        let missedCount = { (day: CivilDate) -> Int in
+            let fromMissed = day.adding(days: -lookback).iso
+            let dayISO = day.iso
+            return items.filter { $0.dayISO < dayISO && $0.dayISO >= fromMissed && $0.seriesUID == nil }.count
+        }
+        for offset in 0..<7 {
+            let day = today.adding(days: offset)
+            let dayItems = byDay[day.iso] ?? []
+            if Prefs.morningEnabled {
+                let at = LocalMoment(day: day, minute: Prefs.morningMinute)
+                let holiday: String? = {
+                    if case .holiday(let h) = calendar.dayType(of: day) { return h.name }
+                    return nil
+                }()
+                let skip = Prefs.morningWorkdaysOnly && !calendar.isWorkday(day) && holiday == nil
+                let carried = offset == 0 && Prefs.carryMode != .off ? missedCount(day) : 0
+                if at > now, !skip,
+                   let text = DigestComposer.morning(open: dayItems.map(line), events: eventLines?(day) ?? [],
+                                                     carried: carried, holidayName: holiday) {
+                    digests.append(PlannedNotification(id: "morning-\(day.iso)", kind: .morning, at: at,
+                                                       title: text.title, body: text.body))
+                }
+            }
+            if Prefs.eveningEnabled {
+                let at = LocalMoment(day: day, minute: Prefs.eveningMinute)
+                // Akşamki tamamlanan sayısı planlama anında bilinmez; açık olanlar üstünden yazılır,
+                // plan her değişiklikte yenilendiği için güncel kalır.
+                let doneCount = offset == 0 ? doneToday(context: context, day: day) : 0
+                let tomorrow = byDay[day.adding(days: 1).iso] ?? []
+                if at > now, !(dayItems.isEmpty && doneCount == 0),
+                   let text = DigestComposer.evening(done: doneCount, open: dayItems.map(line), tomorrow: tomorrow.map(line)) {
+                    digests.append(PlannedNotification(id: "evening-\(day.iso)", kind: .evening, at: at,
+                                                       title: text.title, body: text.body))
+                }
+            }
+        }
+
+        let leave = leaveNotifications(context: context, calendar: calendar, now: now)
+        let planner = NotificationPlanner(untimedMinute: Prefs.untimedMinute, eveningMinute: Prefs.eveningMinute,
+                                          limit: 64 - digests.count - leave.count)
+        return planner.plan(tasks: tasks, now: now) + digests + leave
+    }
+
+    private static func line(_ item: AgendaItem) -> DigestComposer.Line {
+        DigestComposer.Line(title: item.title, minute: item.minuteOfDay, priority: item.priority)
+    }
+
+    private static func doneToday(context: ModelContext, day: CivilDate) -> Int {
+        let iso = day.iso
+        let done = ItemStatus.done.rawValue
+        return (try? context.fetchCount(FetchDescriptor<AgendaItem>(predicate: #Predicate {
+            $0.dayISO == iso && $0.statusRaw == done
+        }))) ?? 0
+    }
+
+    /// İzin yenileme uyarısı (60 ve 14 gün önce) ve köprü fırsatı (30 gün önce).
+    static func leaveNotifications(context: ModelContext, calendar: WorkCalendar, now: LocalMoment) -> [PlannedNotification] {
+        var out: [PlannedNotification] = []
+        let leaves = (try? context.fetch(FetchDescriptor<LeaveEntry>())) ?? []
+        let summary = LeaveData.summary(context: context)
+        if Prefs.leaveRenewalReminder, summary.balance > 0 {
+            for before in [60, 14] {
+                let day = summary.nextRenewal.adding(days: -before)
+                let at = LocalMoment(day: day, minute: 10 * 60)
+                guard at > now else { continue }
+                let planned = summary.planned > 0 ? ", \(DayCount.text(summary.planned)) günü planlı" : ""
+                out.append(PlannedNotification(
+                    id: "leave-renewal-\(day.iso)", kind: .leave, at: at, title: "İzin yenileniyor",
+                    body: "\(summary.nextRenewal.shortTurkish)'ta yeni yıl izni eklenecek. Şu an \(DayCount.text(summary.balance)) gün bakiyen var\(planned)."))
+            }
+        }
+        if Prefs.leaveBridgeReminder {
+            let records = leaves.map(\.record)
+            let bridges = BridgeAdvisor(calendar: calendar).suggestions(from: now.day.adding(days: 30), days: 60)
+                .filter { b in !records.contains { $0.start <= b.leaveEnd && $0.end >= b.leaveStart } }
+            for b in bridges.prefix(2) {
+                let at = LocalMoment(day: b.leaveStart.adding(days: -30), minute: 10 * 60)
+                guard at > now else { continue }
+                out.append(PlannedNotification(
+                    id: "leave-bridge-\(b.id)", kind: .leave, at: at, title: "Köprü fırsatı: \(b.holidayName)",
+                    body: "\(b.leaveStart.shortTurkish) \(b.leaveStart.weekday.turkishName) için \(b.headline). Bir ay kaldı, izni şimdiden planla."))
+            }
+        }
+        return out
+    }
+}
+
+/// İzin özeti (uygulama, widget ve bildirimler ortak).
+enum LeaveData {
+    static func policy() -> LeavePolicy {
+        let d = AppGroup.defaults
+        return LeavePolicy(
+            annualDays: d.object(forKey: SettingsKey.leaveAnnualDays) as? Double ?? 20,
+            openingBalance: d.object(forKey: SettingsKey.leaveOpeningBalance) as? Double ?? 10,
+            openingDate: CivilDate(iso: d.string(forKey: SettingsKey.leaveOpeningDate) ?? "") ?? CivilDate(2026, 12, 8))
+    }
+
+    static func summary(context: ModelContext) -> LeaveSummary {
+        let leaves = (try? context.fetch(FetchDescriptor<LeaveEntry>())) ?? []
+        return LeaveCalculator(policy: policy(), calendar: AjanCalendar.make(context: context))
+            .summary(on: .today(), records: leaves.map(\.record))
+    }
+}

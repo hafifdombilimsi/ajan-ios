@@ -9,6 +9,10 @@ struct WidgetItem: Hashable, Identifiable {
     let time: String?
     let done: Bool
     let orgColor: String?
+    var priority: Int = 0
+    /// "2/5" alt görev ilerlemesi
+    var progress: String?
+    var hasReminder = false
     var id: String { uid }
 }
 
@@ -16,19 +20,28 @@ struct DaySnapshot: Hashable {
     let day: CivilDate
     let type: DayType
     let items: [WidgetItem]
+    var events: [WidgetEvent] = []
+    /// Uygulanan filtrenin adı (etiket ya da odak)
+    var filterName: String?
     var open: Int { items.filter { !$0.done }.count }
     var total: Int { items.count }
 }
 
 /// Widget'ların ortak depodan okuduğu veriler.
 enum WidgetData {
-    static func calendar(context: ModelContext) -> WorkCalendar {
-        let worked = (try? context.fetch(FetchDescriptor<WorkedWeekend>())) ?? []
-        let disabled = AppGroup.defaults.string(forKey: SettingsKey.disabledHolidayCategories) ?? ""
-        return makeWorkCalendar(disabledCategories: disabled, workedWeekends: worked)
+    static func calendar(context: ModelContext) -> WorkCalendar { AjanCalendar.make(context: context) }
+
+    /// Widget ayarındaki etiket, yoksa aktif odak filtresi.
+    static func filter(tagUID: String?) -> TagFilter? {
+        if let t = tagUID, !t.isEmpty {
+            let context = ModelContext(AjanStore.shared)
+            let name = (try? context.fetch(FetchDescriptor<TagEntry>()))?.first { $0.uid == t }?.name
+            return TagFilter(tagUIDs: [t], includeUntagged: false, name: name)
+        }
+        return Prefs.focusFilter
     }
 
-    static func days(_ days: [CivilDate]) -> [DaySnapshot] {
+    static func days(_ days: [CivilDate], filter: TagFilter? = nil) -> [DaySnapshot] {
         let context = ModelContext(AjanStore.shared)
         let cal = calendar(context: context)
         let isos = days.map(\.iso)
@@ -36,26 +49,40 @@ enum WidgetData {
             predicate: #Predicate { isos.contains($0.dayISO) }, sortBy: [SortDescriptor(\.order)]))) ?? []
         let orgs = (try? context.fetch(FetchDescriptor<OrgEntry>())) ?? []
         let colors = Dictionary(orgs.map { ($0.shortName, $0.colorHex) }, uniquingKeysWith: { a, _ in a })
+        let uids = Set(items.map(\.uid))
+        let subs = ((try? context.fetch(FetchDescriptor<SubTask>())) ?? []).filter { uids.contains($0.parentUID) }
+        let progress = Dictionary(grouping: subs, by: \.parentUID).mapValues { "\($0.filter(\.done).count)/\($0.count)" }
+        let events = Dictionary(grouping: WidgetEvent.load(), by: \.dayISO)
         return days.map { day in
             let list = items
                 .filter { $0.dayISO == day.iso && $0.status != .moved && $0.status != .cancelled }
-                .sorted { ($0.minuteOfDay ?? Int.max, $0.order) < ($1.minuteOfDay ?? Int.max, $1.order) }
+                .filter { filter?.allows($0) ?? true }
+                .sorted { a, b in
+                    switch (a.minuteOfDay, b.minuteOfDay) {
+                    case let (x?, y?): return x < y
+                    case (_?, nil): return true
+                    case (nil, _?): return false
+                    default: return a.priority != b.priority ? a.priority > b.priority : a.order < b.order
+                    }
+                }
                 .map { WidgetItem(uid: $0.uid, title: $0.title, time: $0.timeText, done: $0.status == .done,
-                                  orgColor: $0.orgShortName.flatMap { colors[$0] }) }
-            return DaySnapshot(day: day, type: cal.dayType(of: day), items: list)
+                                  orgColor: $0.orgShortName.flatMap { colors[$0] }, priority: $0.priority,
+                                  progress: progress[$0.uid], hasReminder: !$0.reminderOffsets.isEmpty) }
+            return DaySnapshot(day: day, type: cal.dayType(of: day), items: list, events: events[day.iso] ?? [],
+                               filterName: filter?.name)
         }
     }
 
-    static func leaveSummary() -> LeaveSummary {
+    /// En yakın köprü fırsatı (izin widget'ı için).
+    static func nextBridge() -> BridgeSuggestion? {
         let context = ModelContext(AjanStore.shared)
-        let leaves = (try? context.fetch(FetchDescriptor<LeaveEntry>())) ?? []
-        let d = AppGroup.defaults
-        let policy = LeavePolicy(
-            annualDays: d.object(forKey: SettingsKey.leaveAnnualDays) as? Double ?? 20,
-            openingBalance: d.object(forKey: SettingsKey.leaveOpeningBalance) as? Double ?? 10,
-            openingDate: CivilDate(iso: d.string(forKey: SettingsKey.leaveOpeningDate) ?? "") ?? CivilDate(2026, 12, 8))
-        return LeaveCalculator(policy: policy, calendar: calendar(context: context))
-            .summary(on: .today(), records: leaves.map(\.record))
+        let records = ((try? context.fetch(FetchDescriptor<LeaveEntry>())) ?? []).map(\.record)
+        return BridgeAdvisor(calendar: calendar(context: context)).suggestions(from: .today(), days: 120)
+            .first { b in !records.contains { $0.start <= b.leaveEnd && $0.end >= b.leaveStart } }
+    }
+
+    static func leaveSummary() -> LeaveSummary {
+        LeaveData.summary(context: ModelContext(AjanStore.shared))
     }
 
     static func upcoming(limit: Int) -> [Holiday] {

@@ -12,6 +12,8 @@ final class SyncMonitor {
     var lastSuccess: Date?
     var lastError: String?
     var inProgress = false
+    /// iCloud'dan her başarılı içe aktarmada artar (bakım işini tetikler)
+    var importCount = 0
     var accountStatus: String = "Kontrol ediliyor…"
 
     private var observer: NSObjectProtocol?
@@ -25,6 +27,7 @@ final class SyncMonitor {
                     as? NSPersistentCloudKitContainer.Event else { return }
             let ended = event.endDate
             let ok = event.succeeded
+            let isImport = event.type == .import
             let message = event.error.map { ($0 as NSError).localizedDescription }
             MainActor.assumeIsolated {
                 if ended == nil {
@@ -34,6 +37,8 @@ final class SyncMonitor {
                     if ok {
                         self.lastSuccess = ended
                         self.lastError = nil
+                        // Başka cihazdan veri geldi: tekrarlar, bildirimler ve widget'lar güncellensin
+                        if isImport { self.importCount += 1 }
                     } else if let message {
                         self.lastError = message
                     }

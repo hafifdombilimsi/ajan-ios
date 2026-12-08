@@ -47,6 +47,16 @@ struct SettingsScreen: View {
                     Text("Görev ilk kelimesi bir kurumun kısaltmasıyla başlarsa etiket ve renk otomatik gelir.")
                 }
 
+                Section {
+                    NavigationLink { NotificationSettingsView() } label: {
+                        Label("Bildirimler ve gün ritmi", systemImage: "bell.badge")
+                    }
+                    NavigationLink { TagsSettingsView() } label: { Label("Etiketler", systemImage: "tag") }
+                    NavigationLink { SeriesListView() } label: { Label("Tekrarlayan işler", systemImage: "repeat") }
+                } header: {
+                    Text("Planlama")
+                }
+
                 Section("Özel günler") {
                     ForEach(Holiday.Category.allCases) { cat in
                         Toggle(cat.title, isOn: categoryBinding(cat))
@@ -92,10 +102,13 @@ struct SettingsScreen: View {
 
                 Section {
                     Toggle("iOS Takvim etkinliklerini göster", isOn: calendarBinding)
+                    if calendarEnabled {
+                        NavigationLink("Takvimler ve takvime yazma") { CalendarSettingsView() }
+                    }
                 } header: {
                     Text("Takvim")
                 } footer: {
-                    Text("Açıkken Gün ekranında o günün takvim etkinlikleri salt okunur olarak listelenir.")
+                    Text("Açıkken etkinlikler Gün ekranında saatli görevlerle tek akışta, Hafta ve Ay'da da görünür; sabah özetine ve widget'lara girer.")
                 }
 
                 Section {

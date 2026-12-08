@@ -40,3 +40,19 @@ Secrets şifreli saklanır; açık repoda bile kimse göremez, loglarda da gizle
 5. iPhone'a App Store'dan **TestFlight** uygulamasını kur, aynı Apple ID ile giriş yap, **Ajan**'ı yükle.
 
 Bundan sonra her yeni sürüm TestFlight'ta kendiliğinden görünür.
+
+## 5. Faz 5 sonrası (bir kez)
+
+**iCloud şeması (TestFlight'tan önce):** Faz 5 yeni alanlar ve kayıt türleri ekledi. Sıra önemli:
+
+1. Repo → **Actions** → **CloudKit şeması** → **Run workflow**. Şema geliştirme ortamına yüklenir.
+2. https://icloud.developer.apple.com → **CloudKit Database** → `iCloud.com.hafifdombilimsi.ajan` → **Deploy Schema Changes** → canlıya al.
+3. Ancak bundan sonra `main`'e birleştir; TestFlight derlemesi canlı şemayı kullanır.
+
+**Cihazda:**
+
+- **Bildirim izni:** Gün ekranındaki karttan "İzin ver". iPad'de bildirimler varsayılan kapalı (Ayarlar > Bildirimler ve gün ritmi).
+- **Kontrol Merkezi / kilit ekranı:** Kontrol Merkezi'ni düzenle > Denetim ekle > "Ajan: hızlı görev" (uygulamayı açmadan sorar) ya da "Ajan: görev ekle" (uygulamayı açar). Kilit ekranında aynı kontroller alt köşelere, "Hızlı ekle" widget'ı da widget alanına eklenebilir.
+- **Eylem düğmesi:** Ayarlar > Eylem Düğmesi > Kestirme > Ajan > "Görev ekle".
+- **Odak modu:** Ayarlar > Odak > İş > Filtre ekle > Ajan > etiket seç (ör. İş). Odak açıkken widget'lar ve Ajan yalnızca bu etiketleri gösterir, diğer görevlerin hatırlatmaları susar.
+- **Widget etiket filtresi:** Bugün, Sıradaki veya Hafta widget'ına uzun bas > Widget'ı düzenle > Etiket.
