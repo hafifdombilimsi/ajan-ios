@@ -26,3 +26,33 @@ struct EntryTests {
         #expect(m.suggestions(prefix: "zi").first?.shortName == "Ziraat")
     }
 }
+
+@Suite("Saat ve takvim ızgarası")
+struct TimeAndGridTests {
+    @Test func parsesTime() {
+        #expect(QuickEntryParser.timeOfDay(in: "Jandarma storage firmware 19:00") == 1140)
+        #expect(QuickEntryParser.timeOfDay(in: "9:30 toplantı") == 570)
+        #expect(QuickEntryParser.timeOfDay(in: "EGM DWDM arıza") == nil)
+        #expect(QuickEntryParser.timeOfDay(in: "oran 25:99") == nil)
+    }
+
+    @Test func monthGridStartsOnMonday() {
+        let grid = CivilDate.monthGrid(year: 2026, month: 12)
+        #expect(grid.count == 42)
+        #expect(grid.first == CivilDate(2026, 11, 30))
+        #expect(grid.first?.weekday == .monday)
+    }
+
+    @Test func monthArithmetic() {
+        #expect(CivilDate(2026, 12, 8).addingMonths(1) == CivilDate(2027, 1, 1))
+        #expect(CivilDate(2027, 1, 8).addingMonths(-1) == CivilDate(2026, 12, 1))
+        #expect(CivilDate(2026, 12, 8).weekDays.count == 7)
+    }
+}
+
+@Suite("Saatli satırlar bölünmez")
+struct TimeLineTests {
+    @Test func timeColonDoesNotSplit() {
+        #expect(QuickEntryParser.titles(from: "Toplantı 10:30, oda 3") == ["Toplantı 10:30, oda 3"])
+    }
+}
