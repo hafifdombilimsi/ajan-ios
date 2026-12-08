@@ -120,9 +120,15 @@ jobs:
           ASC_KEY_PATH: ${{ runner.temp }}/keys/AuthKey.p8
         run: python3 ci/signing.py setup
 
-      - name: Proje üret (profillerle)
+      - name: Proje üret (profillerle) ve build numarasını ayarla
         if: steps.check.outputs.ready == 'true'
-        run: xcodegen generate
+        run: |
+          xcodegen generate
+          BUILD=$(( ${{ github.run_number }} + 100 ))
+          for p in App/Info.plist Widgets/Info.plist; do
+            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD" "$p"
+            echo "$p CFBundleVersion=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$p")"
+          done
 
       - name: Arşivle
         if: steps.check.outputs.ready == 'true'
