@@ -2,18 +2,16 @@
 """CI imzalama: App Store Connect API ile geçici dağıtım sertifikası ve App Store profilleri.
 
 Kullanım:
-  signing.py setup   -> sertifika + profiller oluşturur, anahtarlığa ve profil klasörüne kurar
-  signing.py cleanup -> bu çalışmada oluşturulan profilleri siler, sertifikayı iptal eder
+  signing.py setup   -> kalıcı sertifikayı ve profilleri bulur (yoksa bir kez oluşturur) ve kurar
+  signing.py cleanup -> geçici dosyaları siler (hiçbir şeyi iptal etmez)
 
 Ortam: ASC_KEY_PATH, ASC_KEY_ID_CLEAN, ASC_ISSUER_ID_CLEAN, RUNNER_TEMP, GITHUB_RUN_ID, GITHUB_ENV
-Sertifikanın iptal edilmesi, TestFlight'a yüklenmiş build'leri etkilemez.
 """
-import base64, json, os, pathlib, subprocess, sys, time, urllib.error, urllib.request
+import base64, json, os, pathlib, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 import jwt
 
 BUNDLES = {"com.hafifdombilimsi.ajan": "APP", "com.hafifdombilimsi.ajan.widgets": "WIDGET"}
 TMP = pathlib.Path(os.environ["RUNNER_TEMP"]) / "signing"
-STATE = TMP / "state.json"
 RUN = os.environ.get("GITHUB_RUN_ID", "local")
 
 
@@ -25,7 +23,7 @@ def token():
                       headers={"kid": os.environ["ASC_KEY_ID_CLEAN"], "typ": "JWT"})
 
 
-def api(method, path, body=None):
+def api(method, path, body=None):  # noqa: D401
     req = urllib.request.Request("https://api.appstoreconnect.apple.com" + path, method=method,
                                  data=json.dumps(body).encode() if body else None,
                                  headers={"Authorization": "Bearer " + token(),
@@ -42,15 +40,42 @@ def sh(*args, **kw):
     return subprocess.run(args, check=True, **kw)
 
 
+def modulus(args):
+    out = subprocess.run(["openssl", *args, "-noout", "-modulus"], capture_output=True, text=True, check=True).stdout
+    return out.strip().split("=", 1)[-1]
+
+
 def setup():
+    """Kalıcı dağıtım sertifikası: özel anahtar repoda şifreli durur (ci/dist-key.enc),
+    şifresi API anahtarından türetilir. Sertifika ve profiller bir kez oluşturulur, sonra
+    her derlemede yeniden kullanılır; hiçbir şey iptal edilmez."""
     TMP.mkdir(parents=True, exist_ok=True)
-    key, csr = TMP / "dist.key", TMP / "dist.csr"
-    sh("openssl", "req", "-new", "-newkey", "rsa:2048", "-nodes", "-keyout", str(key), "-out", str(csr),
-       "-subj", f"/CN=Ajan CI {RUN}/emailAddress=ci@example.invalid")
-    cert = api("POST", "/v1/certificates", {"data": {"type": "certificates", "attributes": {
-        "certificateType": "DISTRIBUTION", "csrContent": csr.read_text()}}})["data"]
-    state = {"certificate": cert["id"], "profiles": []}
-    STATE.write_text(json.dumps(state))
+    key = TMP / "dist.key"
+    password = subprocess.run(["shasum", "-a", "256", os.environ["ASC_KEY_PATH"]],
+                              capture_output=True, text=True, check=True).stdout.split()[0]
+    dec = subprocess.run(["openssl", "enc", "-d", "-aes-256-cbc", "-pbkdf2", "-iter", "200000",
+                          "-in", "ci/dist-key.enc", "-out", str(key), "-pass", "pass:" + password])
+    if dec.returncode != 0:
+        sys.exit("::error::İmza anahtarı çözülemedi. ASC_KEY_P8 değişmiş olabilir; ci/dist-key.enc yeniden üretilmeli.")
+    key_mod = modulus(["rsa", "-in", str(key)])
+
+    # Bu anahtara ait mevcut sertifikayı bul, yoksa bir kez oluştur
+    cert = None
+    certs = api("GET", "/v1/certificates?filter[certificateType]=DISTRIBUTION,IOS_DISTRIBUTION&limit=200")["data"]
+    for c in certs:
+        der = TMP / "candidate.cer"
+        der.write_bytes(base64.b64decode(c["attributes"]["certificateContent"]))
+        if modulus(["x509", "-inform", "DER", "-in", str(der)]) == key_mod:
+            cert = c
+            print("Kalıcı sertifika bulundu:", c["id"])
+            break
+    if cert is None:
+        csr = TMP / "dist.csr"
+        sh("openssl", "req", "-new", "-key", str(key), "-out", str(csr), "-subj", "/CN=Ajan CI")
+        cert = api("POST", "/v1/certificates", {"data": {"type": "certificates", "attributes": {
+            "certificateType": "DISTRIBUTION", "csrContent": csr.read_text()}}})["data"]
+        print("Kalıcı sertifika oluşturuldu (bir kerelik):", cert["id"])
+
     der = TMP / "dist.cer"
     der.write_bytes(base64.b64decode(cert["attributes"]["certificateContent"]))
     pem = TMP / "dist.pem"
@@ -69,6 +94,7 @@ def setup():
     existing = subprocess.run(["security", "list-keychains", "-d", "user"], capture_output=True, text=True).stdout
     sh("security", "list-keychains", "-d", "user", "-s", str(kc),
        *[l.strip().strip('"') for l in existing.splitlines() if l.strip()])
+    key.unlink()
 
     dirs = [pathlib.Path.home() / "Library/MobileDevice/Provisioning Profiles",
             pathlib.Path.home() / "Library/Developer/Xcode/UserData/Provisioning Profiles"]
@@ -81,19 +107,27 @@ def setup():
         found = [b for b in found if b["attributes"]["identifier"] == ident]
         if not found:
             sys.exit(f"::error::Bundle ID kayıtlı değil: {ident}")
-        name = f"Ajan CI {label} {RUN}"
-        prof = api("POST", "/v1/profiles", {"data": {"type": "profiles",
-            "attributes": {"name": name, "profileType": "IOS_APP_STORE"},
-            "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": found[0]["id"]}},
-                              "certificates": {"data": [{"type": "certificates", "id": cert["id"]}]}}}})["data"]
-        state["profiles"].append(prof["id"])
-        STATE.write_text(json.dumps(state))
+        name = f"Ajan CI {label}"
+        prof = None
+        for p in api("GET", f"/v1/profiles?filter[name]={urllib.parse.quote(name)}&limit=20")["data"]:
+            linked = api("GET", f"/v1/profiles/{p['id']}/certificates")["data"]
+            if p["attributes"]["profileState"] == "ACTIVE" and any(c["id"] == cert["id"] for c in linked):
+                prof = p
+                print("Profil yeniden kullanılıyor:", name)
+            else:
+                api("DELETE", f"/v1/profiles/{p['id']}")
+                print("Eski profil silindi:", name)
+        if prof is None:
+            prof = api("POST", "/v1/profiles", {"data": {"type": "profiles",
+                "attributes": {"name": name, "profileType": "IOS_APP_STORE"},
+                "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": found[0]["id"]}},
+                                  "certificates": {"data": [{"type": "certificates", "id": cert["id"]}]}}}})["data"]
+            print("Profil oluşturuldu:", name)
         content = base64.b64decode(prof["attributes"]["profileContent"])
         for d in dirs:
             (d / f"{prof['attributes']['uuid']}.mobileprovision").write_bytes(content)
         env_lines.append(f"{label}_PROFILE_NAME={name}")
         export_profiles[ident] = name
-        print("Profil hazır:", ident)
 
     plist = ["<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
              "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">",
@@ -115,21 +149,10 @@ def setup():
 
 
 def cleanup():
-    if not STATE.exists():
-        print("Temizlenecek bir şey yok.")
-        return
-    state = json.loads(STATE.read_text())
-    for pid in state.get("profiles", []):
-        try:
-            api("DELETE", f"/v1/profiles/{pid}")
-        except SystemExit as e:
-            print(e)
-    if state.get("certificate"):
-        try:
-            api("DELETE", f"/v1/certificates/{state['certificate']}")
-            print("Geçici sertifika iptal edildi.")
-        except SystemExit as e:
-            print(e)
+    """Sertifika ve profiller kalıcıdır; sadece geçici dosyalar silinir."""
+    for f in TMP.glob("*"):
+        f.unlink()
+    print("Geçici imza dosyaları silindi.")
 
 
 if __name__ == "__main__":

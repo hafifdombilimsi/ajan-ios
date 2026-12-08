@@ -5,7 +5,9 @@ name: iOS
 
 on:
   push:
+    paths-ignore: ["**.md", "docs/**"]
   pull_request:
+    paths-ignore: ["**.md", "docs/**"]
   workflow_dispatch:
 
 concurrency:
@@ -114,7 +116,7 @@ jobs:
               print("Bundle ID kaydı", ident, "->", st, res if st != 201 else "OK")
           PY
 
-      - name: Geçici sertifika ve profiller
+      - name: Kalıcı sertifika ve profiller
         if: steps.check.outputs.ready == 'true'
         env:
           ASC_KEY_PATH: ${{ runner.temp }}/keys/AuthKey.p8
@@ -160,7 +162,7 @@ jobs:
           xcrun altool --upload-app -t ios -f "$RUNNER_TEMP/export/Ajan.ipa" \
             --apiKey "$ASC_KEY_ID_CLEAN" --apiIssuer "$ASC_ISSUER_ID_CLEAN"
 
-      - name: Temizlik (sertifikayı iptal et)
+      - name: Temizlik (geçici dosyalar)
         if: always() && steps.check.outputs.ready == 'true'
         env:
           ASC_KEY_PATH: ${{ runner.temp }}/keys/AuthKey.p8
