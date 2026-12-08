@@ -79,6 +79,7 @@ jobs:
           ISS=$(printf '%s' "$ASC_ISSUER_ID" | tr -d '[:space:]')
           echo "ASC_KEY_ID_CLEAN=$KID" >> "$GITHUB_ENV"
           echo "ASC_ISSUER_ID_CLEAN=$ISS" >> "$GITHUB_ENV"
+          export ASC_KEY_ID_CLEAN="$KID" ASC_ISSUER_ID_CLEAN="$ISS"
           echo "Anahtar satır sayısı: $(wc -l < "$RUNNER_TEMP/keys/AuthKey.p8")"
           head -1 "$RUNNER_TEMP/keys/AuthKey.p8" | grep -q "BEGIN PRIVATE KEY" || echo "::error::ASC_KEY_P8 'BEGIN PRIVATE KEY' satırıyla başlamıyor"
           echo "Key ID uzunluğu: ${#KID} (10 olmalı), Issuer ID uzunluğu: ${#ISS} (36 olmalı)"
