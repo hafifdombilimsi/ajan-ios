@@ -9,6 +9,9 @@ enum SettingsKey {
     static let leaveAnnualDays = "leave.annualDays"
     static let disabledHolidayCategories = "holidays.disabled"
     static let didSeedOrganizations = "seed.organizations"
+    static let pendingQuickAdd = "quickAdd.pending"
+    static let calendarEnabled = "calendar.enabled"
+    static let waterGoal = "water.goal"
 }
 
 extension Holiday.Category: @retroactive Identifiable {

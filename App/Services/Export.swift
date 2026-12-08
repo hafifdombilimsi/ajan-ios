@@ -1,0 +1,304 @@
+import SwiftUI
+import SwiftData
+import UIKit
+import UniformTypeIdentifiers
+import AjandaCore
+
+// MARK: - Haftalık PDF (yatay A4, iki A5 sayfa yan yana)
+
+@MainActor
+enum WeekPDF {
+    static let pageSize = CGSize(width: 842, height: 595)
+
+    static func make(weekStart: CivilDate, context: ModelContext, calendar: WorkCalendar) throws -> URL {
+        let days = weekStart.weekDays
+        let isos = days.map(\.iso)
+        let items = try context.fetch(FetchDescriptor<AgendaItem>(predicate: #Predicate<AgendaItem> { isos.contains($0.dayISO) },
+                                                                  sortBy: [SortDescriptor(\.order)]))
+        let notes = try context.fetch(FetchDescriptor<DayNote>(predicate: #Predicate<DayNote> { isos.contains($0.dayISO) }))
+        let orgs = try context.fetch(FetchDescriptor<OrgEntry>())
+
+        let page = WeekPDFPage(
+            days: days.map { d in
+                WeekPDFPage.Day(
+                    date: d,
+                    badge: calendar.holidays.holidays(on: d).map(\.name).first,
+                    isWeekend: calendar.isWeekend(d),
+                    items: items.filter { $0.dayISO == d.iso }
+                        .sorted { ($0.minuteOfDay ?? Int.max, $0.order) < ($1.minuteOfDay ?? Int.max, $1.order) }
+                        .map { item in
+                            WeekPDFPage.Line(text: [item.timeText, item.title].compactMap { $0 }.joined(separator: " "),
+                                             status: item.status,
+                                             color: orgs.first { $0.shortName == item.orgShortName }.map { Color(hex: $0.colorHex) })
+                        },
+                    note: notes.first { $0.dayISO == d.iso }?.text ?? ""
+                )
+            },
+            weekNumber: weekStart.isoWeek
+        )
+
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Ajan-\(weekStart.year)-Hafta-\(weekStart.isoWeek).pdf")
+        let renderer = ImageRenderer(content: page.frame(width: pageSize.width, height: pageSize.height))
+        renderer.proposedSize = ProposedViewSize(pageSize)
+        var box = CGRect(origin: .zero, size: pageSize)
+        guard let ctx = CGContext(url as CFURL, mediaBox: &box, nil) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        renderer.render { _, draw in
+            ctx.beginPDFPage(nil)
+            draw(ctx)
+            ctx.endPDFPage()
+        }
+        ctx.closePDF()
+        return url
+    }
+
+}
+
+/// Fiziksel ajandanın açık hali: sol sayfa Pzt–Per, sağ sayfa Cum–Paz + notlar.
+struct WeekPDFPage: View {
+    struct Line: Hashable {
+        let text: String
+        let status: ItemStatus
+        let color: Color?
+    }
+
+    struct Day: Hashable {
+        let date: CivilDate
+        let badge: String?
+        let isWeekend: Bool
+        let items: [Line]
+        let note: String
+    }
+
+    let days: [Day]
+    let weekNumber: Int
+
+    var body: some View {
+        HStack(spacing: 0) {
+            half(Array(days.prefix(4)), header: "\(days[0].date.monthName) \(days[0].date.year)", extra: false)
+            Rectangle().fill(Color.black.opacity(0.25)).frame(width: 0.5)
+            half(Array(days.suffix(3)), header: "Hafta \(weekNumber)", extra: true)
+        }
+        .background(Color.white)
+        .environment(\.colorScheme, .light)
+    }
+
+    private func half(_ list: [Day], header: String, extra: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(header).font(.system(size: 11, weight: .bold))
+                Spacer()
+                Text("AJAN").font(.system(size: 8, weight: .heavy)).kerning(2).foregroundStyle(.secondary)
+            }
+            .padding(.bottom, 6)
+            ForEach(list, id: \.self) { day in
+                dayBox(day)
+            }
+            if extra {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("NOTLAR").font(.system(size: 7, weight: .bold)).foregroundStyle(.secondary)
+                    ForEach(0..<6, id: \.self) { _ in
+                        Rectangle().fill(Color.black.opacity(0.12)).frame(height: 0.5).padding(.top, 15)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .frame(maxHeight: .infinity, alignment: .top)
+                .padding(.top, 4)
+            }
+        }
+        .padding(18)
+        .frame(width: 421, height: 595, alignment: .top)
+    }
+
+    private func dayBox(_ day: Day) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text("\(day.date.day)").font(.system(size: 14, weight: .bold))
+                Text(day.date.weekday.turkishName.uppercased()).font(.system(size: 7, weight: .semibold))
+                if let b = day.badge {
+                    Text(b).font(.system(size: 7)).foregroundStyle(.red)
+                }
+                Spacer()
+            }
+            ForEach(day.items.prefix(9), id: \.self) { line in
+                HStack(spacing: 4) {
+                    Image(systemName: line.status == .done ? "checkmark.square" : "square")
+                        .font(.system(size: 7))
+                    if let c = line.color { Circle().fill(c).frame(width: 4, height: 4) }
+                    Text(line.text).font(.system(size: 8))
+                        .strikethrough(line.status == .moved || line.status == .cancelled)
+                        .lineLimit(1)
+                }
+            }
+            if day.items.count > 9 {
+                Text("+\(day.items.count - 9) iş").font(.system(size: 7)).foregroundStyle(.secondary)
+            }
+            if !day.note.isEmpty {
+                Text(day.note).font(.system(size: 7).italic()).foregroundStyle(.secondary).lineLimit(2)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(6)
+        .frame(maxWidth: .infinity, minHeight: 118, maxHeight: 118, alignment: .topLeading)
+        .background(day.isWeekend ? Color.teal.opacity(0.07) : Color.clear)
+        .overlay(alignment: .bottom) { Rectangle().fill(Color.black.opacity(0.15)).frame(height: 0.5) }
+    }
+}
+
+// MARK: - JSON yedek
+
+struct AjanBackup: Codable {
+    struct Item: Codable {
+        var uid, title, dayISO, statusRaw: String
+        var minuteOfDay: Int?
+        var orgShortName, movedFromISO: String?
+        var order: Int
+        var createdAt: Date
+    }
+    struct Note: Codable { var dayISO, text: String; var water: Int }
+    struct Leave: Codable { var startISO, endISO, typeRaw, note: String }
+    struct Org: Codable { var name, shortName, colorHex: String }
+    struct HabitDTO: Codable { var uid, name, symbol, colorHex: String; var order: Int }
+    struct Check: Codable { var habitUID, dayISO: String }
+
+    var version = 1
+    var exportedAt = Date()
+    var items: [Item]
+    var notes: [Note]
+    var leaves: [Leave]
+    var orgs: [Org]
+    var workedWeekends: [String]
+    var habits: [HabitDTO]
+    var habitChecks: [Check]
+    var settings: [String: String]
+
+    static let settingKeys = [SettingsKey.leaveOpeningBalance, SettingsKey.leaveOpeningDate, SettingsKey.leaveAnnualDays,
+                              SettingsKey.disabledHolidayCategories, SettingsKey.waterGoal]
+
+    @MainActor
+    static func export(context: ModelContext) throws -> URL {
+        let backup = AjanBackup(
+            items: try context.fetch(FetchDescriptor<AgendaItem>()).map {
+                Item(uid: $0.uid, title: $0.title, dayISO: $0.dayISO, statusRaw: $0.statusRaw, minuteOfDay: $0.minuteOfDay,
+                     orgShortName: $0.orgShortName, movedFromISO: $0.movedFromISO, order: $0.order, createdAt: $0.createdAt)
+            },
+            notes: try context.fetch(FetchDescriptor<DayNote>()).map { Note(dayISO: $0.dayISO, text: $0.text, water: $0.water) },
+            leaves: try context.fetch(FetchDescriptor<LeaveEntry>()).map {
+                Leave(startISO: $0.startISO, endISO: $0.endISO, typeRaw: $0.typeRaw, note: $0.note)
+            },
+            orgs: try context.fetch(FetchDescriptor<OrgEntry>()).map { Org(name: $0.name, shortName: $0.shortName, colorHex: $0.colorHex) },
+            workedWeekends: try context.fetch(FetchDescriptor<WorkedWeekend>()).map(\.dayISO),
+            habits: try context.fetch(FetchDescriptor<Habit>()).map {
+                HabitDTO(uid: $0.uid, name: $0.name, symbol: $0.symbol, colorHex: $0.colorHex, order: $0.order)
+            },
+            habitChecks: try context.fetch(FetchDescriptor<HabitCheck>()).map { Check(habitUID: $0.habitUID, dayISO: $0.dayISO) },
+            settings: Dictionary(uniqueKeysWithValues: settingKeys.compactMap { key in
+                AppGroup.defaults.object(forKey: key).map { (key, "\($0)") }
+            })
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Ajan-yedek-\(CivilDate.today().iso).json")
+        try encoder.encode(backup).write(to: url, options: .atomic)
+        return url
+    }
+
+    /// Mevcut verinin üzerine ekler; aynı kayıtlar (uid / gün / kısaltma) tekrar eklenmez.
+    @MainActor
+    static func importFile(_ url: URL, context: ModelContext) throws -> Int {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let b = try decoder.decode(AjanBackup.self, from: Data(contentsOf: url))
+        var added = 0
+
+        let itemUIDs = Set(try context.fetch(FetchDescriptor<AgendaItem>()).map(\.uid))
+        for i in b.items where !itemUIDs.contains(i.uid) {
+            let item = AgendaItem(title: i.title, day: CivilDate(iso: i.dayISO) ?? .today(),
+                                  minuteOfDay: i.minuteOfDay, orgShortName: i.orgShortName, order: i.order)
+            item.uid = i.uid
+            item.statusRaw = i.statusRaw
+            item.movedFromISO = i.movedFromISO
+            item.createdAt = i.createdAt
+            context.insert(item)
+            added += 1
+        }
+
+        let existingNotes = try context.fetch(FetchDescriptor<DayNote>())
+        for n in b.notes {
+            if let note = existingNotes.first(where: { $0.dayISO == n.dayISO }) {
+                if note.text.isEmpty { note.text = n.text }
+                note.water = max(note.water, n.water)
+            } else {
+                let note = DayNote(day: CivilDate(iso: n.dayISO) ?? .today(), text: n.text)
+                note.water = n.water
+                context.insert(note)
+                added += 1
+            }
+        }
+
+        let leaveKeys = Set(try context.fetch(FetchDescriptor<LeaveEntry>()).map { "\($0.startISO)|\($0.endISO)|\($0.typeRaw)" })
+        for l in b.leaves where !leaveKeys.contains("\(l.startISO)|\(l.endISO)|\(l.typeRaw)") {
+            guard let s = CivilDate(iso: l.startISO), let e = CivilDate(iso: l.endISO) else { continue }
+            context.insert(LeaveEntry(start: s, end: e, type: LeaveType(rawValue: l.typeRaw) ?? .annual, note: l.note))
+            added += 1
+        }
+
+        let orgKeys = Set(try context.fetch(FetchDescriptor<OrgEntry>()).map(\.shortName))
+        for o in b.orgs where !orgKeys.contains(o.shortName) {
+            context.insert(OrgEntry(name: o.name, shortName: o.shortName, colorHex: o.colorHex))
+            added += 1
+        }
+
+        let workedKeys = Set(try context.fetch(FetchDescriptor<WorkedWeekend>()).map(\.dayISO))
+        for w in b.workedWeekends where !workedKeys.contains(w) {
+            if let d = CivilDate(iso: w) { context.insert(WorkedWeekend(day: d)); added += 1 }
+        }
+
+        let habitUIDs = Set(try context.fetch(FetchDescriptor<Habit>()).map(\.uid))
+        for h in b.habits where !habitUIDs.contains(h.uid) {
+            let habit = Habit(name: h.name, symbol: h.symbol, colorHex: h.colorHex, order: h.order)
+            habit.uid = h.uid
+            context.insert(habit)
+            added += 1
+        }
+
+        let checkKeys = Set(try context.fetch(FetchDescriptor<HabitCheck>()).map { "\($0.habitUID)|\($0.dayISO)" })
+        for c in b.habitChecks where !checkKeys.contains("\(c.habitUID)|\(c.dayISO)") {
+            if let d = CivilDate(iso: c.dayISO) { context.insert(HabitCheck(habitUID: c.habitUID, day: d)); added += 1 }
+        }
+
+        for (key, value) in b.settings {
+            if key == SettingsKey.waterGoal, let v = Int(value) {
+                AppGroup.defaults.set(v, forKey: key)
+            } else if [SettingsKey.leaveOpeningBalance, SettingsKey.leaveAnnualDays].contains(key), let v = Double(value) {
+                AppGroup.defaults.set(v, forKey: key)
+            } else if AjanBackup.settingKeys.contains(key) {
+                AppGroup.defaults.set(value, forKey: key)
+            }
+        }
+
+        try context.save()
+        AppGroup.reloadWidgets()
+        return added
+    }
+}
+
+/// Paylaşım sayfası (PDF / JSON dosyası için).
+struct ShareSheet: UIViewControllerRepresentable {
+    let url: URL
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    }
+    func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
+}
+
+struct SharedFile: Identifiable {
+    let url: URL
+    var id: URL { url }
+}

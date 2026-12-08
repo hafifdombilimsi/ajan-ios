@@ -1,14 +1,24 @@
 import SwiftUI
 import SwiftData
+import UniformTypeIdentifiers
 import AjandaCore
 
 struct SettingsScreen: View {
     @Environment(\.modelContext) private var context
     @Query(sort: [SortDescriptor(\OrgEntry.shortName)]) private var orgs: [OrgEntry]
-    @AppStorage(SettingsKey.disabledHolidayCategories) private var disabledCategories = ""
-    @AppStorage(SettingsKey.leaveOpeningBalance) private var openingBalance = 10.0
-    @AppStorage(SettingsKey.leaveOpeningDate) private var openingDateISO = "2026-12-08"
-    @AppStorage(SettingsKey.leaveAnnualDays) private var annualDays = 20.0
+    @AppStorage(SettingsKey.disabledHolidayCategories, store: AppGroup.defaults) private var disabledCategories = ""
+    @AppStorage(SettingsKey.leaveOpeningBalance, store: AppGroup.defaults) private var openingBalance = 10.0
+    @AppStorage(SettingsKey.leaveOpeningDate, store: AppGroup.defaults) private var openingDateISO = "2026-12-08"
+    @AppStorage(SettingsKey.leaveAnnualDays, store: AppGroup.defaults) private var annualDays = 20.0
+    @AppStorage(SettingsKey.calendarEnabled, store: AppGroup.defaults) private var calendarEnabled = false
+    @AppStorage(SettingsKey.waterGoal, store: AppGroup.defaults) private var waterGoal = 7
+    @Query(sort: [SortDescriptor(\Habit.order)]) private var habits: [Habit]
+    @State private var editingHabit: Habit?
+    @State private var addingHabit = false
+    @State private var shared: SharedFile?
+    @State private var importing = false
+    @State private var message: String?
+    @Environment(\.dismiss) private var dismiss
     @State private var editingOrg: OrgEntry?
     @State private var addingOrg = false
 
@@ -57,6 +67,49 @@ struct SettingsScreen: View {
                 }
 
                 Section {
+                    ForEach(habits) { habit in
+                        Button { editingHabit = habit } label: {
+                            Label(habit.name, systemImage: habit.symbol)
+                                .foregroundStyle(Color(hex: habit.colorHex))
+                        }
+                    }
+                    .onDelete { idx in idx.map { habits[$0] }.forEach { context.delete($0) } }
+                    .onMove { from, to in
+                        var list = habits
+                        list.move(fromOffsets: from, toOffset: to)
+                        for (i, h) in list.enumerated() { h.order = i }
+                    }
+                    Button("Alışkanlık ekle", systemImage: "plus") { addingHabit = true }
+                    Stepper(value: $waterGoal, in: 1...20) {
+                        LabeledContent("Günlük su hedefi", value: "\(waterGoal) bardak")
+                    }
+                } header: {
+                    Text("Günlük takip")
+                } footer: {
+                    Text("Alışkanlıklar Gün ekranında işaretlenir, Özet'te 30 günlük şerit olarak görünür.")
+                }
+
+                Section {
+                    Toggle("iOS Takvim etkinliklerini göster", isOn: calendarBinding)
+                } header: {
+                    Text("Takvim")
+                } footer: {
+                    Text("Açıkken Gün ekranında o günün takvim etkinlikleri salt okunur olarak listelenir.")
+                }
+
+                Section {
+                    Button("JSON yedeği dışa aktar", systemImage: "square.and.arrow.up") {
+                        do { shared = SharedFile(url: try AjanBackup.export(context: context)) }
+                        catch { message = "Yedek alınamadı: \(error.localizedDescription)" }
+                    }
+                    Button("Yedekten içe aktar", systemImage: "square.and.arrow.down") { importing = true }
+                } header: {
+                    Text("Yedek")
+                } footer: {
+                    Text("İçe aktarma mevcut verinin üstüne ekler, aynı kayıtları tekrar eklemez. Taranan sayfa görselleri yedeğe dahil değildir.")
+                }
+
+                Section {
                     LabeledContent("Sürüm", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "-")
                     LabeledContent("Build", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "-")
                 } footer: {
@@ -65,8 +118,31 @@ struct SettingsScreen: View {
             }
             .environment(\.locale, Locale(identifier: "tr_TR"))
             .navigationTitle("Ayarlar")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Bitti") { dismiss() } }
+                ToolbarItem(placement: .topBarLeading) { EditButton() }
+            }
             .sheet(item: $editingOrg) { OrgEditor(org: $0) }
             .sheet(isPresented: $addingOrg) { OrgEditor(org: nil) }
+            .sheet(item: $editingHabit) { HabitEditor(habit: $0, nextOrder: habits.count) }
+            .sheet(isPresented: $addingHabit) { HabitEditor(habit: nil, nextOrder: habits.count) }
+            .sheet(item: $shared) { ShareSheet(url: $0.url).presentationDetents([.medium, .large]) }
+            .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
+                switch result {
+                case .success(let url):
+                    do {
+                        let n = try AjanBackup.importFile(url, context: context)
+                        message = "\(n) kayıt eklendi."
+                    } catch {
+                        message = "Yedek okunamadı: \(error.localizedDescription)"
+                    }
+                case .failure(let error):
+                    message = error.localizedDescription
+                }
+            }
+            .alert(message ?? "", isPresented: Binding { message != nil } set: { if !$0 { message = nil } }) {
+                Button("Tamam", role: .cancel) {}
+            }
         }
     }
 
@@ -77,6 +153,22 @@ struct SettingsScreen: View {
             var set = Set(disabledCategories.split(separator: ",").map(String.init))
             if on { set.remove(cat.rawValue) } else { set.insert(cat.rawValue) }
             disabledCategories = set.sorted().joined(separator: ",")
+        }
+    }
+
+    private var calendarBinding: Binding<Bool> {
+        Binding {
+            calendarEnabled
+        } set: { on in
+            if on {
+                Task {
+                    let granted = await CalendarStore.shared.requestAccess()
+                    calendarEnabled = granted
+                    if !granted { message = "Takvim izni verilmedi. Ayarlar > Gizlilik > Takvimler'den açabilirsin." }
+                }
+            } else {
+                calendarEnabled = false
+            }
         }
     }
 
@@ -135,6 +227,72 @@ struct OrgEditor: View {
         } else {
             context.insert(OrgEntry(name: full, shortName: short, colorHex: color.hexString))
         }
+        dismiss()
+    }
+}
+
+struct HabitEditor: View {
+    let habit: Habit?
+    let nextOrder: Int
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var symbol = "star"
+    @State private var color = Color(hex: "#2A9D8F")
+
+    static let symbols = ["star", "figure.run", "book", "pills", "dumbbell", "bed.double", "leaf", "brain.head.profile",
+                          "cup.and.saucer", "fork.knife", "figure.walk", "moon.stars", "pencil", "music.note", "heart",
+                          "phone.down", "sun.max", "bicycle"]
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Ad (Spor, Kitap...)", text: $name)
+                ColorPicker("Renk", selection: $color, supportsOpacity: false)
+                Section("Simge") {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 14) {
+                        ForEach(Self.symbols, id: \.self) { s in
+                            Image(systemName: s)
+                                .font(.title3)
+                                .frame(width: 40, height: 40)
+                                .foregroundStyle(s == symbol ? Color.white : color)
+                                .background(s == symbol ? color : Color.clear, in: .circle)
+                                .onTapGesture { symbol = s }
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+            .navigationTitle(habit == nil ? "Yeni alışkanlık" : name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Vazgeç") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Kaydet", action: save)
+                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .onAppear {
+                if let habit {
+                    name = habit.name
+                    symbol = habit.symbol
+                    color = Color(hex: habit.colorHex)
+                }
+            }
+        }
+        .presentationDetents([.large])
+    }
+
+    private func save() {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        if let habit {
+            habit.name = n
+            habit.symbol = symbol
+            habit.colorHex = color.hexString
+        } else {
+            context.insert(Habit(name: n, symbol: symbol, colorHex: color.hexString, order: nextOrder))
+        }
+        AppGroup.reloadWidgets()
         dismiss()
     }
 }

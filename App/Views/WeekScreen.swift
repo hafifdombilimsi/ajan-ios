@@ -5,7 +5,12 @@ import AjandaCore
 /// Hafta sekmesi. Dikeyde günler alt alta; telefon yan çevrilince ajandadaki gibi 7 sütun.
 struct WeekScreen: View {
     @Environment(Navigator.self) private var nav
+    @Environment(\.modelContext) private var context
+    @Query private var worked: [WorkedWeekend]
+    @AppStorage(SettingsKey.disabledHolidayCategories, store: AppGroup.defaults) private var disabledCategories = ""
     @State private var weekStart: CivilDate = CivilDate.today().startOfWeek
+    @State private var shared: SharedFile?
+    @State private var exportError: String?
 
     var body: some View {
         NavigationStack {
@@ -17,12 +22,30 @@ struct WeekScreen: View {
                         Button("Önceki hafta", systemImage: "chevron.left") { weekStart = weekStart.adding(days: -7) }
                         Button("Sonraki hafta", systemImage: "chevron.right") { weekStart = weekStart.adding(days: 7) }
                     }
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItemGroup(placement: .topBarTrailing) {
                         if weekStart != CivilDate.today().startOfWeek {
                             Button("Bu hafta") { weekStart = CivilDate.today().startOfWeek }
                         }
+                        Button("PDF olarak paylaş", systemImage: "square.and.arrow.up", action: exportPDF)
                     }
                 }
+                .sheet(item: $shared) { ShareSheet(url: $0.url).presentationDetents([.medium, .large]) }
+                .alert("PDF oluşturulamadı", isPresented: Binding { exportError != nil } set: { if !$0 { exportError = nil } }) {
+                    Button("Tamam", role: .cancel) {}
+                } message: {
+                    Text(exportError ?? "")
+                }
+        }
+    }
+}
+
+extension WeekScreen {
+    private func exportPDF() {
+        do {
+            let cal = makeWorkCalendar(disabledCategories: disabledCategories, workedWeekends: worked)
+            shared = SharedFile(url: try WeekPDF.make(weekStart: weekStart, context: context, calendar: cal))
+        } catch {
+            exportError = error.localizedDescription
         }
     }
 }
@@ -34,7 +57,7 @@ struct WeekContent: View {
     @Query private var items: [AgendaItem]
     @Query private var orgs: [OrgEntry]
     @Query private var worked: [WorkedWeekend]
-    @AppStorage(SettingsKey.disabledHolidayCategories) private var disabledCategories = ""
+    @AppStorage(SettingsKey.disabledHolidayCategories, store: AppGroup.defaults) private var disabledCategories = ""
 
     init(weekStart: CivilDate) {
         self.weekStart = weekStart

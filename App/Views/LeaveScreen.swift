@@ -6,10 +6,10 @@ struct LeaveScreen: View {
     @Environment(\.modelContext) private var context
     @Query(sort: [SortDescriptor(\LeaveEntry.startISO, order: .reverse)]) private var leaves: [LeaveEntry]
     @Query private var worked: [WorkedWeekend]
-    @AppStorage(SettingsKey.disabledHolidayCategories) private var disabledCategories = ""
-    @AppStorage(SettingsKey.leaveOpeningBalance) private var openingBalance = 10.0
-    @AppStorage(SettingsKey.leaveOpeningDate) private var openingDateISO = "2026-12-08"
-    @AppStorage(SettingsKey.leaveAnnualDays) private var annualDays = 20.0
+    @AppStorage(SettingsKey.disabledHolidayCategories, store: AppGroup.defaults) private var disabledCategories = ""
+    @AppStorage(SettingsKey.leaveOpeningBalance, store: AppGroup.defaults) private var openingBalance = 10.0
+    @AppStorage(SettingsKey.leaveOpeningDate, store: AppGroup.defaults) private var openingDateISO = "2026-12-08"
+    @AppStorage(SettingsKey.leaveAnnualDays, store: AppGroup.defaults) private var annualDays = 20.0
     @State private var showingAdd = false
 
     private var calculator: LeaveCalculator {

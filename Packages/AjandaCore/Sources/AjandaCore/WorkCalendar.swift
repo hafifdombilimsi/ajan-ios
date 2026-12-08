@@ -1,7 +1,7 @@
 import Foundation
 
 /// Bir günün ajandadaki tipi; rozetler, renkler ve izin hesabı buna göre.
-public enum DayType: Equatable, Sendable {
+public enum DayType: Hashable, Sendable {
     case workday
     case weekend
     /// Yoğun dönemde çalışılan hafta sonu günü

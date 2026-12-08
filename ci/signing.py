@@ -15,6 +15,9 @@ TMP = pathlib.Path(os.environ["RUNNER_TEMP"]) / "signing"
 RUN = os.environ.get("GITHUB_RUN_ID", "local")
 
 
+APP_GROUP = "group.com.hafifdombilimsi.ajan"
+
+
 def token():
     key = open(os.environ["ASC_KEY_PATH"]).read()
     now = int(time.time())
@@ -111,7 +114,8 @@ def setup():
         prof = None
         for p in api("GET", f"/v1/profiles?filter[name]={urllib.parse.quote(name)}&limit=20")["data"]:
             linked = api("GET", f"/v1/profiles/{p['id']}/certificates")["data"]
-            if p["attributes"]["profileState"] == "ACTIVE" and any(c["id"] == cert["id"] for c in linked):
+            has_group = APP_GROUP.encode() in base64.b64decode(p["attributes"].get("profileContent") or "")
+            if p["attributes"]["profileState"] == "ACTIVE" and any(c["id"] == cert["id"] for c in linked) and has_group:
                 prof = p
                 print("Profil yeniden kullanılıyor:", name)
             else:
@@ -123,6 +127,9 @@ def setup():
                 "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": found[0]["id"]}},
                                   "certificates": {"data": [{"type": "certificates", "id": cert["id"]}]}}}})["data"]
             print("Profil oluşturuldu:", name)
+            if APP_GROUP.encode() not in base64.b64decode(prof["attributes"]["profileContent"]):
+                sys.exit(f"::error::{ident} profilinde App Group yok. developer.apple.com > Identifiers'da "
+                         f"{APP_GROUP} oluşturulup bu App ID'de App Groups açılmalı.")
         content = base64.b64decode(prof["attributes"]["profileContent"])
         for d in dirs:
             (d / f"{prof['attributes']['uuid']}.mobileprovision").write_bytes(content)

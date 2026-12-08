@@ -37,7 +37,7 @@ struct MonthGrid: View {
     @Query private var items: [AgendaItem]
     @Query private var leaves: [LeaveEntry]
     @Query private var worked: [WorkedWeekend]
-    @AppStorage(SettingsKey.disabledHolidayCategories) private var disabledCategories = ""
+    @AppStorage(SettingsKey.disabledHolidayCategories, store: AppGroup.defaults) private var disabledCategories = ""
 
     private let grid: [CivilDate]
 
@@ -150,7 +150,7 @@ struct Legend: View {
 /// Ay ekranının altında: yaklaşan tatil ve özel günler.
 struct UpcomingDays: View {
     let from: CivilDate
-    @AppStorage(SettingsKey.disabledHolidayCategories) private var disabledCategories = ""
+    @AppStorage(SettingsKey.disabledHolidayCategories, store: AppGroup.defaults) private var disabledCategories = ""
 
     var body: some View {
         let engine = makeWorkCalendar(disabledCategories: disabledCategories, workedWeekends: []).holidays

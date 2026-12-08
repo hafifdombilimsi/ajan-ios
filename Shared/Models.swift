@@ -5,6 +5,8 @@ import AjandaCore
 /// Görev / plan / randevu. Tarih, sorgu kolaylığı için "YYYY-MM-DD" metni olarak saklanır.
 @Model
 final class AgendaItem {
+    /// Widget ve kısayollardan erişim için kalıcı kimlik
+    var uid: String = UUID().uuidString
     var title: String = ""
     var dayISO: String = ""
     /// Gece yarısından itibaren dakika; nil = saatsiz
@@ -55,6 +57,8 @@ enum ItemStatus: String, Codable, CaseIterable {
 final class DayNote {
     var dayISO: String = ""
     var text: String = ""
+    /// İçilen bardak su (ajandadaki 7 bardak gibi)
+    var water: Int = 0
     var updatedAt: Date = Date()
 
     init(day: CivilDate, text: String = "") {
@@ -109,9 +113,54 @@ final class WorkedWeekend {
     init(day: CivilDate) { self.dayISO = day.iso }
 }
 
+/// Fiziksel ajanda sayfası taraması.
+@Model
+final class PageScan {
+    var dayISO: String = ""
+    @Attribute(.externalStorage) var imageData: Data?
+    var ocrText: String = ""
+    var createdAt: Date = Date()
+
+    init(day: CivilDate, imageData: Data?, ocrText: String) {
+        self.dayISO = day.iso
+        self.imageData = imageData
+        self.ocrText = ocrText
+    }
+}
+
+/// Günlük alışkanlık (spor, kitap, ilaç...).
+@Model
+final class Habit {
+    var uid: String = UUID().uuidString
+    var name: String = ""
+    var symbol: String = "star"
+    var colorHex: String = "#1E5AFF"
+    var order: Int = 0
+    var createdAt: Date = Date()
+
+    init(name: String, symbol: String, colorHex: String, order: Int) {
+        self.name = name
+        self.symbol = symbol
+        self.colorHex = colorHex
+        self.order = order
+    }
+}
+
+@Model
+final class HabitCheck {
+    var habitUID: String = ""
+    var dayISO: String = ""
+
+    init(habitUID: String, day: CivilDate) {
+        self.habitUID = habitUID
+        self.dayISO = day.iso
+    }
+}
+
 enum AjanSchema {
     static let models: [any PersistentModel.Type] = [
-        AgendaItem.self, DayNote.self, LeaveEntry.self, OrgEntry.self, WorkedWeekend.self
+        AgendaItem.self, DayNote.self, LeaveEntry.self, OrgEntry.self, WorkedWeekend.self,
+        PageScan.self, Habit.self, HabitCheck.self
     ]
 
     /// Ajandadan çıkan ilk kurum önerileri; ilk açılışta bir kez eklenir.

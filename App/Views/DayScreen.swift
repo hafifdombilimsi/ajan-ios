@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import UIKit
 import AjandaCore
 
 /// Gün sekmesi: üstte gün gezinmesi, altında seçili günün sayfası.
@@ -10,6 +11,7 @@ struct DayScreen: View {
         NavigationStack {
             DayPage(day: nav.selectedDay)
                 .id(nav.selectedDay)
+                .environment(nav)
                 .navigationTitle(nav.selectedDay == .today() ? "Bugün" : "\(nav.selectedDay.day) \(nav.selectedDay.monthName)")
                 .navigationBarTitleDisplayMode(.large)
                 .toolbar {
@@ -36,10 +38,19 @@ struct DayPage: View {
     @Query private var notes: [DayNote]
     @Query private var orgs: [OrgEntry]
     @Query private var worked: [WorkedWeekend]
-    @AppStorage(SettingsKey.disabledHolidayCategories) private var disabledCategories = ""
+    @AppStorage(SettingsKey.disabledHolidayCategories, store: AppGroup.defaults) private var disabledCategories = ""
+
+    @Environment(Navigator.self) private var nav
+    @Query(sort: [SortDescriptor(\Habit.order)]) private var habits: [Habit]
+    @Query private var habitChecks: [HabitCheck]
+    @Query private var scans: [PageScan]
+    @AppStorage(SettingsKey.calendarEnabled, store: AppGroup.defaults) private var calendarEnabled = false
+    @AppStorage(SettingsKey.waterGoal, store: AppGroup.defaults) private var waterGoal = 7
 
     @State private var entry = ""
     @State private var noteText = ""
+    @State private var showingScanner = false
+    @State private var reviewingScan: PageScan?
     @FocusState private var entryFocused: Bool
 
     init(day: CivilDate) {
@@ -47,6 +58,8 @@ struct DayPage: View {
         let iso = day.iso
         _items = Query(filter: #Predicate<AgendaItem> { $0.dayISO == iso }, sort: [SortDescriptor(\.order)])
         _notes = Query(filter: #Predicate<DayNote> { $0.dayISO == iso })
+        _habitChecks = Query(filter: #Predicate<HabitCheck> { $0.dayISO == iso })
+        _scans = Query(filter: #Predicate<PageScan> { $0.dayISO == iso }, sort: [SortDescriptor(\.createdAt)])
     }
 
     private var calendar: WorkCalendar { makeWorkCalendar(disabledCategories: disabledCategories, workedWeekends: worked) }
@@ -78,15 +91,63 @@ struct DayPage: View {
                     .onMove(perform: move)
             }
 
+            if calendarEnabled {
+                CalendarEventsSection(day: day)
+            }
+
             Section("Günün notu") {
                 TextField("Not yaz…", text: $noteText, axis: .vertical)
                     .lineLimit(3...12)
                     .onChange(of: noteText) { saveNote() }
             }
+
+            Section {
+                WaterRow(glasses: waterBinding, goal: waterGoal)
+                if !habits.isEmpty {
+                    HabitRow(habits: habits, checks: habitChecks, day: day)
+                }
+            } header: {
+                Text("Su ve alışkanlıklar")
+            }
+
+            Section {
+                ForEach(scans) { scan in
+                    Button { reviewingScan = scan } label: { ScanThumbnailRow(scan: scan) }
+                        .buttonStyle(.plain)
+                }
+                .onDelete { idx in idx.map { scans[$0] }.forEach { context.delete($0) } }
+                Button("Ajanda sayfasını tara", systemImage: "doc.viewfinder") { showingScanner = true }
+                    .disabled(!DocumentScanner.isSupported)
+            } header: {
+                Text("Fiziksel ajanda")
+            } footer: {
+                Text("Sayfayı tara, el yazısı metne çevrilsin, istediğin satırları göreve dönüştür.")
+            }
         }
         .listStyle(.insetGrouped)
         .safeAreaInset(edge: .bottom) { quickEntryBar }
-        .onAppear { noteText = notes.first?.text ?? "" }
+        .onAppear {
+            noteText = notes.first?.text ?? ""
+            if nav.focusQuickAdd {
+                nav.focusQuickAdd = false
+                entryFocused = true
+            }
+        }
+        .onChange(of: nav.focusQuickAdd) { _, on in
+            if on { nav.focusQuickAdd = false; entryFocused = true }
+        }
+        .fullScreenCover(isPresented: $showingScanner) {
+            DocumentScanner { images in
+                showingScanner = false
+                Task { await importScans(images) }
+            } onCancel: {
+                showingScanner = false
+            }
+            .ignoresSafeArea()
+        }
+        .sheet(item: $reviewingScan) { scan in
+            ScanReviewSheet(scan: scan, day: day, orgs: orgs, nextOrder: (items.map(\.order).max() ?? 0) + 1)
+        }
     }
 
     // MARK: Hızlı giriş
@@ -124,6 +185,33 @@ struct DayPage: View {
             order += 1
         }
         entry = ""
+        try? context.save()
+        AppGroup.reloadWidgets()
+    }
+
+    private func importScans(_ images: [UIImage]) async {
+        let words = orgs.map(\.shortName) + ["KOM", "arıza", "keşif", "upgrade", "müdahale"]
+        for image in images {
+            let text = await TextRecognizer.recognize(image, customWords: words)
+            let data = image.jpegData(compressionQuality: 0.6)
+            let scan = PageScan(day: day, imageData: data, ocrText: text)
+            context.insert(scan)
+            reviewingScan = scan
+        }
+    }
+
+    private var waterBinding: Binding<Int> {
+        Binding {
+            notes.first?.water ?? 0
+        } set: { value in
+            if let note = notes.first {
+                note.water = value
+            } else {
+                let note = DayNote(day: day)
+                note.water = value
+                context.insert(note)
+            }
+        }
     }
 
     private func move(from source: IndexSet, to destination: Int) {
@@ -197,6 +285,7 @@ struct ItemRow: View {
         HStack(spacing: 12) {
             Button {
                 withAnimation(.snappy) { item.status = item.status == .done ? .open : .done }
+                AppGroup.reloadWidgets()
             } label: {
                 Image(systemName: icon)
                     .font(.title3)
@@ -259,5 +348,6 @@ struct ItemRow: View {
         copy.movedFromISO = item.dayISO
         context.insert(copy)
         item.status = .moved
+        AppGroup.reloadWidgets()
     }
 }
