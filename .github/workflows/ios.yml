@@ -69,11 +69,35 @@ jobs:
           brew install xcodegen
           xcodegen generate
 
-      - name: API anahtarını yaz
+      - name: API anahtarını yaz ve doğrula
         if: steps.check.outputs.ready == 'true'
         run: |
           mkdir -p "$RUNNER_TEMP/keys"
-          printf '%s' "$ASC_KEY_P8" > "$RUNNER_TEMP/keys/AuthKey.p8"
+          # Windows'tan yapıştırmada gelen \r ve boşlukları temizle
+          printf '%s\n' "$ASC_KEY_P8" | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | grep -v '^$' > "$RUNNER_TEMP/keys/AuthKey.p8"
+          KID=$(printf '%s' "$ASC_KEY_ID" | tr -d '[:space:]')
+          ISS=$(printf '%s' "$ASC_ISSUER_ID" | tr -d '[:space:]')
+          echo "ASC_KEY_ID_CLEAN=$KID" >> "$GITHUB_ENV"
+          echo "ASC_ISSUER_ID_CLEAN=$ISS" >> "$GITHUB_ENV"
+          echo "Anahtar satır sayısı: $(wc -l < "$RUNNER_TEMP/keys/AuthKey.p8")"
+          head -1 "$RUNNER_TEMP/keys/AuthKey.p8" | grep -q "BEGIN PRIVATE KEY" || echo "::error::ASC_KEY_P8 'BEGIN PRIVATE KEY' satırıyla başlamıyor"
+          echo "Key ID uzunluğu: ${#KID} (10 olmalı), Issuer ID uzunluğu: ${#ISS} (36 olmalı)"
+          python3 -m pip install --quiet --break-system-packages pyjwt cryptography
+          python3 - <<'PY'
+          import os, time, jwt, urllib.request, urllib.error
+          key = open(os.environ["RUNNER_TEMP"] + "/keys/AuthKey.p8").read()
+          tok = jwt.encode({"iss": os.environ["ASC_ISSUER_ID_CLEAN"], "iat": int(time.time()), "exp": int(time.time()) + 600,
+                            "aud": "appstoreconnect-v1"}, key, algorithm="ES256",
+                           headers={"kid": os.environ["ASC_KEY_ID_CLEAN"], "typ": "JWT"})
+          req = urllib.request.Request("https://api.appstoreconnect.apple.com/v1/bundleIds?limit=5",
+                                       headers={"Authorization": "Bearer " + tok})
+          try:
+              with urllib.request.urlopen(req) as r:
+                  print("App Store Connect API: OK", r.status)
+          except urllib.error.HTTPError as e:
+              print("::error::App Store Connect API", e.code, e.read().decode()[:500])
+              raise SystemExit(1)
+          PY
 
       - name: Arşivle (bulut imzalama)
         if: steps.check.outputs.ready == 'true'
@@ -84,8 +108,8 @@ jobs:
             -archivePath "$RUNNER_TEMP/Ajan.xcarchive" \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey.p8" \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            -authenticationKeyID "$ASC_KEY_ID_CLEAN" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID_CLEAN" \
             CURRENT_PROJECT_VERSION=${{ github.run_number }}
 
       - name: TestFlight'a yükle
@@ -98,8 +122,8 @@ jobs:
             -exportPath "$RUNNER_TEMP/export" \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey.p8" \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+            -authenticationKeyID "$ASC_KEY_ID_CLEAN" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID_CLEAN"
 
       - name: Anahtarı sil
         if: always()
