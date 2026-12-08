@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import EventKit
 import AjandaCore
 
 struct MonthScreen: View {
@@ -38,6 +39,10 @@ struct MonthGrid: View {
     @Query private var leaves: [LeaveEntry]
     @Query private var worked: [WorkedWeekend]
     @AppStorage(SettingsKey.disabledHolidayCategories, store: AppGroup.defaults) private var disabledCategories = ""
+    @AppStorage(SettingsKey.tagFilter, store: AppGroup.defaults) private var tagFilter = ""
+    @AppStorage(SettingsKey.focusActive, store: AppGroup.defaults) private var focusActive = false
+    @AppStorage(SettingsKey.calendarEnabled, store: AppGroup.defaults) private var calendarEnabled = false
+    @Query(sort: [SortDescriptor(\TagEntry.order)]) private var tags: [TagEntry]
 
     private let grid: [CivilDate]
 
@@ -57,8 +62,16 @@ struct MonthGrid: View {
     }
 
     var body: some View {
-        let counts = Dictionary(grouping: items.filter { $0.status == .open || $0.status == .done }, by: \.dayISO)
+        let filter: TagFilter? = !tagFilter.isEmpty ? TagFilter(tagUIDs: [tagFilter]) : (focusActive ? Prefs.focusFilter : nil)
+        let counts = Dictionary(grouping: items.filter { ($0.status == .open || $0.status == .done) && (filter?.allows($0) ?? true) },
+                                by: \.dayISO)
+        let eventDays: Set<String> = calendarEnabled
+            ? Set(CalendarStore.shared.events(from: grid[0], through: grid[41]).map { LocalMoment(date: $0.startDate).day.iso })
+            : []
         VStack(spacing: 6) {
+            if !tags.isEmpty {
+                TagFilterBar(tags: tags, selection: $tagFilter).padding(.bottom, 4)
+            }
             HStack {
                 Text("H").frame(width: 22).foregroundStyle(.tertiary)
                 ForEach(headers, id: \.self) { Text($0).frame(maxWidth: .infinity) }
@@ -77,7 +90,8 @@ struct MonthGrid: View {
                                 type: calendar.dayType(of: day),
                                 onLeave: isOnLeave(day),
                                 open: counts[day.iso]?.filter { $0.status == .open }.count ?? 0,
-                                total: counts[day.iso]?.count ?? 0)
+                                total: counts[day.iso]?.count ?? 0,
+                                hasEvent: eventDays.contains(day.iso))
                             .onTapGesture { nav.open(day) }
                     }
                 }
@@ -94,6 +108,7 @@ struct DayCell: View {
     let onLeave: Bool
     let open: Int
     let total: Int
+    var hasEvent = false
 
     private var tint: Color? {
         if onLeave { return .purple }
@@ -114,6 +129,9 @@ struct DayCell: View {
                 .frame(width: 30, height: 30)
                 .background(day == .today() ? Color.accentColor : .clear, in: Circle())
             HStack(spacing: 2) {
+                if hasEvent {
+                    RoundedRectangle(cornerRadius: 1).fill(Color.orange).frame(width: 6, height: 4)
+                }
                 ForEach(0..<min(total, 4), id: \.self) { i in
                     Circle()
                         .fill(i < open ? Color.accentColor : Color.secondary.opacity(0.4))

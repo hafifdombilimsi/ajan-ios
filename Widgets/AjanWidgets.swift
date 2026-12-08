@@ -15,7 +15,7 @@ struct DaysProvider: TimelineProvider {
     enum Range { case today, week, month }
     let range: Range
 
-    private func dates() -> [CivilDate] {
+    func dates() -> [CivilDate] {
         let today = CivilDate.today()
         switch range {
         case .today: return [today]
@@ -29,13 +29,13 @@ struct DaysProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (DaysEntry) -> Void) {
-        let real = WidgetData.days(dates())
+        let real = WidgetData.days(dates(), filter: Prefs.focusFilter)
         completion(context.isPreview && real.allSatisfy { $0.items.isEmpty } ? placeholder(in: context)
                    : DaysEntry(date: .now, days: real))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<DaysEntry>) -> Void) {
-        let entry = DaysEntry(date: .now, days: WidgetData.days(dates()))
+        let entry = DaysEntry(date: .now, days: WidgetData.days(dates(), filter: Prefs.focusFilter))
         completion(Timeline(entries: [entry], policy: .after(WidgetData.nextRefresh())))
     }
 
@@ -45,6 +45,25 @@ struct DaysProvider: TimelineProvider {
         WidgetItem(uid: "3", title: "Jandarma storage", time: "19:00", done: false, orgColor: "#7A5AF8"),
         WidgetItem(uid: "4", title: "Kars KOM", time: nil, done: false, orgColor: nil),
     ]
+}
+
+/// Etiket filtresi ayarlanabilen sağlayıcı (Bugün, Sıradaki, Hafta).
+struct FilteredDaysProvider: AppIntentTimelineProvider {
+    let range: DaysProvider.Range
+
+    func placeholder(in context: Context) -> DaysEntry {
+        DaysProvider(range: range).placeholder(in: context)
+    }
+
+    func snapshot(for configuration: WidgetFilterIntent, in context: Context) async -> DaysEntry {
+        let real = WidgetData.days(DaysProvider(range: range).dates(), filter: WidgetData.filter(tagUID: configuration.tag?.id))
+        return context.isPreview && real.allSatisfy({ $0.items.isEmpty }) ? placeholder(in: context) : DaysEntry(date: .now, days: real)
+    }
+
+    func timeline(for configuration: WidgetFilterIntent, in context: Context) async -> Timeline<DaysEntry> {
+        let days = WidgetData.days(DaysProvider(range: range).dates(), filter: WidgetData.filter(tagUID: configuration.tag?.id))
+        return Timeline(entries: [DaysEntry(date: .now, days: days)], policy: .after(WidgetData.nextRefresh()))
+    }
 }
 
 // MARK: - Ortak parçalar
@@ -63,18 +82,47 @@ struct CheckRow: View {
                 if let t = item.time {
                     Text(t).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                 }
+                if item.priority > 0, !item.done {
+                    Text(String(repeating: "!", count: min(item.priority, 3)))
+                        .font(.caption2.weight(.heavy))
+                        .foregroundStyle(item.priority >= 3 ? Color.red : (item.priority == 2 ? .orange : .yellow))
+                }
                 Text(item.title)
                     .font(compact ? .caption : .subheadline)
                     .strikethrough(item.done)
                     .foregroundStyle(item.done ? .secondary : .primary)
                     .lineLimit(1)
                 Spacer(minLength: 0)
+                if let p = item.progress, !compact {
+                    Text(p).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                }
                 if let c = item.orgColor {
                     Circle().fill(Color(hex: c)).frame(width: 6, height: 6)
                 }
             }
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// Sıradaki takvim etkinliği satırı.
+struct NextEventLine: View {
+    let snap: DaySnapshot
+
+    var body: some View {
+        let now = LocalMoment(date: .now)
+        let upcoming = snap.events.first { e in
+            guard let m = e.minute else { return false }
+            return snap.day != now.day || m >= now.minute - 15
+        }
+        if let e = upcoming, let m = e.minute {
+            HStack(spacing: 5) {
+                RoundedRectangle(cornerRadius: 1.5).fill(Color(hex: e.colorHex)).frame(width: 3, height: 12)
+                Text(m.clockText).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                Text(e.title).font(.caption2).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+        }
     }
 }
 
@@ -91,6 +139,9 @@ struct DayTitle: View {
                 Text("\(snap.day.monthName) · H\(snap.day.isoWeek)").font(.caption2).foregroundStyle(.secondary)
             }
             Spacer()
+            if let f = snap.filterName {
+                Text(f).font(.caption2.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
+            }
             if snap.total > 0 {
                 Text(snap.open == 0 ? "Görev tamam" : "\(snap.open)/\(snap.total)")
                     .font(.caption.weight(.semibold).monospacedDigit())
@@ -114,6 +165,7 @@ struct TodayWidgetView: View {
         VStack(alignment: .leading, spacing: family == .systemLarge ? 7 : 4) {
             DayTitle(snap: snap)
             DayBadge(type: snap.type)
+            NextEventLine(snap: snap)
             if snap.items.isEmpty {
                 Spacer()
                 Text("Görev yok, ajan izinde.").font(.callout).foregroundStyle(.secondary)
@@ -133,7 +185,8 @@ struct TodayWidgetView: View {
 
 struct TodayWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "TodayWidget", provider: DaysProvider(range: .today)) { TodayWidgetView(entry: $0) }
+        AppIntentConfiguration(kind: "TodayWidget", intent: WidgetFilterIntent.self,
+                               provider: FilteredDaysProvider(range: .today)) { TodayWidgetView(entry: $0) }
             .configurationDisplayName("Bugün")
             .description("Bugünün tüm görevleri. Dokunarak tamamla.")
             .supportedFamilies([.systemMedium, .systemLarge])
@@ -154,8 +207,10 @@ struct NextWidgetView: View {
             if next.isEmpty {
                 Image(systemName: "checkmark.seal.fill").font(.title2).foregroundStyle(Color.accentColor).widgetAccentable()
                 Text(snap.total == 0 ? "Ajan izinde." : "Görev tamam.").font(.caption.weight(.semibold))
+                NextEventLine(snap: snap)
             } else {
                 ForEach(Array(next)) { CheckRow(item: $0, compact: true) }
+                NextEventLine(snap: snap)
             }
         }
         .widgetURL(WidgetData.url(snap.day))
@@ -165,7 +220,8 @@ struct NextWidgetView: View {
 
 struct NextWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "NextWidget", provider: DaysProvider(range: .today)) { NextWidgetView(entry: $0) }
+        AppIntentConfiguration(kind: "NextWidget", intent: WidgetFilterIntent.self,
+                               provider: FilteredDaysProvider(range: .today)) { NextWidgetView(entry: $0) }
             .configurationDisplayName("Sıradaki")
             .description("Sıradaki iş ve kalan görev sayısı.")
             .supportedFamilies([.systemSmall])
@@ -236,7 +292,8 @@ struct WeekWidgetView: View {
 
 struct WeekWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "WeekWidget", provider: DaysProvider(range: .week)) { WeekWidgetView(entry: $0) }
+        AppIntentConfiguration(kind: "WeekWidget", intent: WidgetFilterIntent.self,
+                               provider: FilteredDaysProvider(range: .week)) { WeekWidgetView(entry: $0) }
             .configurationDisplayName("Hafta")
             .description("Ajandadaki gibi haftanın 7 günü.")
             .supportedFamilies([.systemMedium, .systemLarge])
@@ -357,6 +414,7 @@ struct InfoEntry: TimelineEntry {
     let date: Date
     let holidays: [Holiday]
     let leave: LeaveSummary?
+    var bridge: BridgeSuggestion?
 }
 
 struct InfoProvider: TimelineProvider {
@@ -366,7 +424,8 @@ struct InfoProvider: TimelineProvider {
         completion(Timeline(entries: [load()], policy: .after(WidgetData.nextRefresh())))
     }
     private func load() -> InfoEntry {
-        InfoEntry(date: .now, holidays: WidgetData.upcoming(limit: 3), leave: WidgetData.leaveSummary())
+        InfoEntry(date: .now, holidays: WidgetData.upcoming(limit: 3), leave: WidgetData.leaveSummary(),
+                  bridge: WidgetData.nextBridge())
     }
 }
 
@@ -414,6 +473,10 @@ struct LeaveWidgetView: View {
                 if l.planned > 0 {
                     Text("\(l.planned.formatted(.number.precision(.fractionLength(0...1)))) gün planlı").font(.caption2)
                 }
+                if let b = entry.bridge {
+                    Text("Köprü: \(b.leaveStart.shortTurkish), \(b.headline)")
+                        .font(.caption2).foregroundStyle(.green).lineLimit(2)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -445,6 +508,46 @@ struct QuickAddControl: ControlWidget {
     }
 }
 
+/// Uygulamayı açmadan görev ekler: sistem "Ne ekleyeyim?" diye sorar.
+struct AddTaskControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "com.hafifdombilimsi.ajan.addtask") {
+            ControlWidgetButton(action: AddTaskIntent()) {
+                Label("Görev ekle (sor)", systemImage: "text.badge.plus")
+            }
+        }
+        .displayName("Ajan: hızlı görev")
+        .description("Uygulamayı açmadan görev ekler. \"yarın 9:00 toplantı\" gibi yazabilirsin.")
+    }
+}
+
+struct StaticEntry: TimelineEntry { let date: Date }
+
+struct StaticProvider: TimelineProvider {
+    func placeholder(in context: Context) -> StaticEntry { StaticEntry(date: .now) }
+    func getSnapshot(in context: Context, completion: @escaping (StaticEntry) -> Void) { completion(StaticEntry(date: .now)) }
+    func getTimeline(in context: Context, completion: @escaping (Timeline<StaticEntry>) -> Void) {
+        completion(Timeline(entries: [StaticEntry(date: .now)], policy: .never))
+    }
+}
+
+/// Kilit ekranında tek dokunuşla hızlı ekleme.
+struct QuickAddLockWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "QuickAddLockWidget", provider: StaticProvider()) { _ in
+            ZStack {
+                AccessoryWidgetBackground()
+                Image(systemName: "plus").font(.title2.weight(.semibold)).widgetAccentable()
+            }
+            .widgetURL(URL(string: "ajan://add"))
+            .containerBackground(.clear, for: .widget)
+        }
+        .configurationDisplayName("Hızlı ekle")
+        .description("Ajan'ı hızlı ekleme alanıyla açar.")
+        .supportedFamilies([.accessoryCircular])
+    }
+}
+
 // MARK: - Paket
 
 @main
@@ -458,5 +561,7 @@ struct AjanWidgetBundle: WidgetBundle {
         UpcomingWidget()
         LeaveWidget()
         QuickAddControl()
+        AddTaskControl()
+        QuickAddLockWidget()
     }
 }

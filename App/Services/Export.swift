@@ -156,6 +156,24 @@ struct AjanBackup: Codable {
         var orgShortName, movedFromISO: String?
         var order: Int
         var createdAt: Date
+        // v2
+        var detail: String?
+        var priority: Int?
+        var reminderOffsets: String?
+        var tagUIDs: String?
+        var seriesUID: String?
+        var completedAt: Date?
+        var carriedCount: Int?
+    }
+    struct TagDTO: Codable { var uid, name, colorHex, symbol: String; var order: Int }
+    struct SubDTO: Codable { var uid, parentUID, title: String; var done: Bool; var order: Int }
+    struct SeriesDTO: Codable {
+        var uid, title, ruleJSON, startISO: String
+        var minuteOfDay: Int?
+        var orgShortName: String?
+        var tagUIDs, reminderOffsets, detail, skippedISOs: String
+        var priority: Int
+        var isActive: Bool
     }
     struct Note: Codable { var dayISO, text: String; var water: Int }
     struct Leave: Codable { var startISO, endISO, typeRaw, note: String }
@@ -163,8 +181,11 @@ struct AjanBackup: Codable {
     struct HabitDTO: Codable { var uid, name, symbol, colorHex: String; var order: Int }
     struct Check: Codable { var habitUID, dayISO: String }
 
-    var version = 1
+    var version = 2
     var exportedAt = Date()
+    var tags: [TagDTO]? = nil
+    var subtasks: [SubDTO]? = nil
+    var series: [SeriesDTO]? = nil
     var items: [Item]
     var notes: [Note]
     var leaves: [Leave]
@@ -175,14 +196,17 @@ struct AjanBackup: Codable {
     var settings: [String: String]
 
     static let settingKeys = [SettingsKey.leaveOpeningBalance, SettingsKey.leaveOpeningDate, SettingsKey.leaveAnnualDays,
-                              SettingsKey.disabledHolidayCategories, SettingsKey.waterGoal]
+                              SettingsKey.disabledHolidayCategories, SettingsKey.waterGoal,
+                              SettingsKey.defaultReminder, SettingsKey.carryMode]
 
     @MainActor
     static func export(context: ModelContext) throws -> URL {
-        let backup = AjanBackup(
+        let base = AjanBackup(
             items: try context.fetch(FetchDescriptor<AgendaItem>()).map {
                 Item(uid: $0.uid, title: $0.title, dayISO: $0.dayISO, statusRaw: $0.statusRaw, minuteOfDay: $0.minuteOfDay,
-                     orgShortName: $0.orgShortName, movedFromISO: $0.movedFromISO, order: $0.order, createdAt: $0.createdAt)
+                     orgShortName: $0.orgShortName, movedFromISO: $0.movedFromISO, order: $0.order, createdAt: $0.createdAt,
+                     detail: $0.detail, priority: $0.priority, reminderOffsets: $0.reminderOffsets, tagUIDs: $0.tagUIDs,
+                     seriesUID: $0.seriesUID, completedAt: $0.completedAt, carriedCount: $0.carriedCount)
             },
             notes: try context.fetch(FetchDescriptor<DayNote>()).map { Note(dayISO: $0.dayISO, text: $0.text, water: $0.water) },
             leaves: try context.fetch(FetchDescriptor<LeaveEntry>()).map {
@@ -198,6 +222,18 @@ struct AjanBackup: Codable {
                 AppGroup.defaults.object(forKey: key).map { (key, "\($0)") }
             })
         )
+        var backup = base
+        backup.tags = try context.fetch(FetchDescriptor<TagEntry>()).map {
+            TagDTO(uid: $0.uid, name: $0.name, colorHex: $0.colorHex, symbol: $0.symbol, order: $0.order)
+        }
+        backup.subtasks = try context.fetch(FetchDescriptor<SubTask>()).map {
+            SubDTO(uid: $0.uid, parentUID: $0.parentUID, title: $0.title, done: $0.done, order: $0.order)
+        }
+        backup.series = try context.fetch(FetchDescriptor<RecurringSeries>()).map {
+            SeriesDTO(uid: $0.uid, title: $0.title, ruleJSON: $0.ruleJSON, startISO: $0.startISO, minuteOfDay: $0.minuteOfDay,
+                      orgShortName: $0.orgShortName, tagUIDs: $0.tagUIDs, reminderOffsets: $0.reminderOffsets,
+                      detail: $0.detail, skippedISOs: $0.skippedISOs, priority: $0.priority, isActive: $0.isActive)
+        }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
@@ -225,7 +261,48 @@ struct AjanBackup: Codable {
             item.statusRaw = i.statusRaw
             item.movedFromISO = i.movedFromISO
             item.createdAt = i.createdAt
+            item.detail = i.detail ?? ""
+            item.priority = i.priority ?? 0
+            item.reminderOffsets = i.reminderOffsets ?? ""
+            item.tagUIDs = i.tagUIDs ?? ""
+            item.seriesUID = i.seriesUID
+            item.completedAt = i.completedAt
+            item.carriedCount = i.carriedCount ?? 0
             context.insert(item)
+            added += 1
+        }
+
+        let tagUIDs = Set(try context.fetch(FetchDescriptor<TagEntry>()).map(\.uid))
+        for t in b.tags ?? [] where !tagUIDs.contains(t.uid) {
+            let tag = TagEntry(name: t.name, colorHex: t.colorHex, symbol: t.symbol, order: t.order)
+            tag.uid = t.uid
+            context.insert(tag)
+            added += 1
+        }
+
+        let subUIDs = Set(try context.fetch(FetchDescriptor<SubTask>()).map(\.uid))
+        for st in b.subtasks ?? [] where !subUIDs.contains(st.uid) {
+            let sub = SubTask(parentUID: st.parentUID, title: st.title, order: st.order)
+            sub.uid = st.uid
+            sub.done = st.done
+            context.insert(sub)
+            added += 1
+        }
+
+        let seriesUIDs = Set(try context.fetch(FetchDescriptor<RecurringSeries>()).map(\.uid))
+        for sd in b.series ?? [] where !seriesUIDs.contains(sd.uid) {
+            let rs = RecurringSeries(title: sd.title, rule: RecurrenceRule.decode(sd.ruleJSON) ?? .everyDay,
+                                     start: CivilDate(iso: sd.startISO) ?? .today())
+            rs.uid = sd.uid
+            rs.minuteOfDay = sd.minuteOfDay
+            rs.orgShortName = sd.orgShortName
+            rs.tagUIDs = sd.tagUIDs
+            rs.reminderOffsets = sd.reminderOffsets
+            rs.detail = sd.detail
+            rs.skippedISOs = sd.skippedISOs
+            rs.priority = sd.priority
+            rs.isActive = sd.isActive
+            context.insert(rs)
             added += 1
         }
 
@@ -278,6 +355,8 @@ struct AjanBackup: Codable {
                 AppGroup.defaults.set(v, forKey: key)
             } else if [SettingsKey.leaveOpeningBalance, SettingsKey.leaveAnnualDays].contains(key), let v = Double(value) {
                 AppGroup.defaults.set(v, forKey: key)
+            } else if key == SettingsKey.defaultReminder || key == SettingsKey.carryMode {
+                AppGroup.defaults.set(value, forKey: key)
             } else if AjanBackup.settingKeys.contains(key) {
                 AppGroup.defaults.set(value, forKey: key)
             }

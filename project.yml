@@ -11,7 +11,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "0.5.0"
     CURRENT_PROJECT_VERSION: "1"
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: ${APPLE_TEAM_ID}
@@ -48,8 +48,9 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         ITSAppUsesNonExemptEncryption: false
         NSCameraUsageDescription: Ajanda sayfanı tarayıp günlere eklemek için kamera kullanılır.
-        NSCalendarsFullAccessUsageDescription: Gün ekranında iOS Takvim etkinliklerini göstermek için takvim okunur.
-        UIBackgroundModes: [remote-notification]
+        NSCalendarsFullAccessUsageDescription: Gün, hafta ve ay ekranlarında iOS Takvim etkinliklerini göstermek ve istersen saatli görevleri takvime eklemek için takvim kullanılır.
+        UIBackgroundModes: [remote-notification, fetch]
+        BGTaskSchedulerPermittedIdentifiers: [com.hafifdombilimsi.ajan.refresh]
         CFBundleURLTypes:
           - CFBundleURLName: com.hafifdombilimsi.ajan
             CFBundleURLSchemes: [ajan]

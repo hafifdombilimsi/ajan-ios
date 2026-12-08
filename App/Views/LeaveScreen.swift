@@ -43,6 +43,8 @@ struct LeaveScreen: View {
                     .padding(.vertical, 6)
                 }
 
+                BridgeSection(calculator: calculator, leaves: leaves, balance: summary.balanceAfterPlanned)
+
                 Section("İzinler") {
                     if leaves.isEmpty {
                         Text("Henüz izin yok. Operasyon devam ediyor.").foregroundStyle(.secondary)
@@ -136,5 +138,71 @@ struct AddLeaveSheet: View {
                 }
             }
         }
+    }
+}
+
+/// Köprü fırsatları: tatil ile hafta sonu arasındaki kısa iş günleri.
+struct BridgeSection: View {
+    let calculator: LeaveCalculator
+    let leaves: [LeaveEntry]
+    let balance: Double
+    @Environment(\.modelContext) private var context
+    @State private var showAll = false
+
+    var body: some View {
+        let records = leaves.map(\.record)
+        let all = BridgeAdvisor(calendar: calculator.calendar).suggestions(from: .today(), days: 365)
+            .filter { b in !records.contains { $0.start <= b.leaveEnd && $0.end >= b.leaveStart } }
+        let best = bestPerHoliday(all)
+        if !best.isEmpty {
+            Section {
+                ForEach(showAll ? best : Array(best.prefix(3))) { b in
+                    HStack(alignment: .center, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(b.holidayName + (b.isEstimated ? " (tahmini)" : "")).font(.headline)
+                            Text(b.headline).font(.subheadline.weight(.semibold)).foregroundStyle(.green)
+                            Text("İzin: \(range(b.leaveStart, b.leaveEnd)) · Tatil: \(range(b.offStart, b.offEnd))")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Planla") {
+                            context.insert(LeaveEntry(start: b.leaveStart, end: b.leaveEnd, type: .annual,
+                                                      note: "Köprü: \(b.holidayName)"))
+                            try? context.save()
+                            AppGroup.reloadWidgets()
+                            NotificationScheduler.scheduleRebuild()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(b.cost > balance)
+                    }
+                }
+                if best.count > 3 {
+                    Button(showAll ? "Daha az göster" : "Tümünü göster (\(best.count))") { withAnimation { showAll.toggle() } }
+                }
+            } header: {
+                Text("Köprü fırsatları")
+            } footer: {
+                Text("Önümüzdeki 12 ay. Planla'ya dokununca planlı izin olarak eklenir; bakiye hemen güncellenir. Fırsattan bir ay önce bildirim gelir.")
+            }
+        }
+    }
+
+    /// Aynı tatil için en verimli (gün başına en çok tatil) öneri.
+    private func bestPerHoliday(_ list: [BridgeSuggestion]) -> [BridgeSuggestion] {
+        var best: [String: BridgeSuggestion] = [:]
+        for b in list {
+            let key = "\(b.holidayName)-\(b.offStart.year)"
+            if let old = best[key] {
+                let a = Double(b.totalDays) / b.cost, o = Double(old.totalDays) / old.cost
+                if a > o || (a == o && b.totalDays > old.totalDays) { best[key] = b }
+            } else {
+                best[key] = b
+            }
+        }
+        return best.values.sorted { $0.leaveStart < $1.leaveStart }
+    }
+
+    private func range(_ a: CivilDate, _ b: CivilDate) -> String {
+        a == b ? "\(a.shortTurkish) \(a.weekday.turkishName)" : "\(a.shortTurkish) – \(b.shortTurkish)"
     }
 }
