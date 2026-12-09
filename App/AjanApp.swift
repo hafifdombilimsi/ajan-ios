@@ -222,5 +222,20 @@ struct AjanShortcuts: AppShortcutsProvider {
         AppShortcut(intent: CarryOverIntent(),
                     phrases: ["\(.applicationName) kalan işleri taşı", "\(.applicationName) dünden kalanları taşı"],
                     shortTitle: "Kalanları taşı", systemImageName: "arrow.uturn.down")
+        AppShortcut(intent: TomorrowIntent(),
+                    phrases: ["\(.applicationName) yarın ne var", "\(.applicationName)'da yarın ne var"],
+                    shortTitle: "Yarın ne var?", systemImageName: "sunrise")
+        AppShortcut(intent: WeekSummaryIntent(),
+                    phrases: ["\(.applicationName) bu hafta ne var", "\(.applicationName)'da bu hafta ne var"],
+                    shortTitle: "Bu hafta", systemImageName: "calendar.day.timeline.left")
+        AppShortcut(intent: LeaveBalanceIntent(),
+                    phrases: ["\(.applicationName) kaç gün iznim kaldı", "\(.applicationName) izin bakiyem"],
+                    shortTitle: "İzin bakiyesi", systemImageName: "beach.umbrella")
+        AppShortcut(intent: NextTaskIntent(),
+                    phrases: ["\(.applicationName) sıradaki iş ne", "\(.applicationName) sıradaki iş"],
+                    shortTitle: "Sıradaki iş", systemImageName: "arrow.right.circle")
+        AppShortcut(intent: AddFromTemplateIntent(),
+                    phrases: ["\(.applicationName) şablondan ekle", "\(.applicationName) \(\.$template) ekle"],
+                    shortTitle: "Şablondan ekle", systemImageName: "doc.on.doc")
     }
 }

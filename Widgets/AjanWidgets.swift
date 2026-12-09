@@ -151,6 +151,22 @@ struct DayTitle: View {
     }
 }
 
+/// Doğum günü / fatura / araç satırı.
+struct PersonalLine: View {
+    let snap: DaySnapshot
+
+    var body: some View {
+        if let first = snap.personal.first {
+            HStack(spacing: 4) {
+                Image(systemName: "gift").font(.caption2).foregroundStyle(.pink)
+                Text(first + (snap.personal.count > 1 ? " +\(snap.personal.count - 1)" : ""))
+                    .font(.caption2).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+        }
+    }
+}
+
 // MARK: - Bugün (orta, büyük)
 
 struct TodayWidgetView: View {
@@ -166,6 +182,7 @@ struct TodayWidgetView: View {
             DayTitle(snap: snap)
             DayBadge(type: snap.type)
             NextEventLine(snap: snap)
+            PersonalLine(snap: snap)
             if snap.items.isEmpty {
                 Spacer()
                 Text("Görev yok, ajan izinde.").font(.callout).foregroundStyle(.secondary)
@@ -212,6 +229,7 @@ struct NextWidgetView: View {
                 ForEach(Array(next)) { CheckRow(item: $0, compact: true) }
                 NextEventLine(snap: snap)
             }
+            PersonalLine(snap: snap)
         }
         .widgetURL(WidgetData.url(snap.day))
         .containerBackground(.fill.tertiary, for: .widget)
@@ -236,6 +254,42 @@ struct WeekWidgetView: View {
 
     var body: some View {
         let today = CivilDate.today()
+        if family == .systemSmall {
+            smallBody(today)
+        } else {
+            wideBody(today)
+        }
+    }
+
+    private func smallBody(_ today: CivilDate) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text("H\(today.isoWeek)").font(.caption.weight(.bold)).widgetAccentable()
+                Spacer()
+                Text("\(entry.days.reduce(0) { $0 + $1.open }) açık").font(.caption2).foregroundStyle(.secondary)
+            }
+            ForEach(entry.days, id: \.day) { snap in
+                HStack(spacing: 4) {
+                    Text(String(snap.day.weekday.turkishName.prefix(3)))
+                        .font(.caption2.weight(snap.day == today ? .heavy : .semibold))
+                        .foregroundStyle(snap.day == today ? Color.accentColor : (tint(snap) ?? .primary))
+                        .frame(width: 26, alignment: .leading)
+                    Text("\(snap.day.day)").font(.caption2.monospacedDigit()).foregroundStyle(.secondary).frame(width: 16)
+                    if snap.isLeave {
+                        Text("izin").font(.caption2).foregroundStyle(.green)
+                    } else if snap.total > 0 {
+                        Text("\(snap.open)/\(snap.total)").font(.caption2.monospacedDigit())
+                    }
+                    Spacer(minLength: 0)
+                    if !snap.personal.isEmpty { Image(systemName: "gift").font(.system(size: 8)).foregroundStyle(.pink) }
+                }
+            }
+        }
+        .widgetURL(URL(string: "ajan://week"))
+        .containerBackground(.fill.tertiary, for: .widget)
+    }
+
+    private func wideBody(_ today: CivilDate) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("Hafta \(today.isoWeek)").font(.headline).widgetAccentable()
@@ -280,7 +334,8 @@ struct WeekWidgetView: View {
     }
 
     private func tint(_ s: DaySnapshot) -> Color? {
-        switch s.type {
+        if s.isLeave { return .green }
+        return switch s.type {
         case .holiday: .red
         case .halfDayHoliday: .pink
         case .weekend: .teal
@@ -295,8 +350,8 @@ struct WeekWidget: Widget {
         AppIntentConfiguration(kind: "WeekWidget", intent: WidgetFilterIntent.self,
                                provider: FilteredDaysProvider(range: .week)) { WeekWidgetView(entry: $0) }
             .configurationDisplayName("Hafta")
-            .description("Ajandadaki gibi haftanın 7 günü.")
-            .supportedFamilies([.systemMedium, .systemLarge])
+            .description("Haftanın 7 günü: görevler, izin ve tatiller. Küçük boyda gün gün açık iş sayısı.")
+            .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }
 
@@ -304,6 +359,7 @@ struct WeekWidget: Widget {
 
 struct MonthWidgetView: View {
     let entry: DaysEntry
+    @Environment(\.widgetFamily) private var family
 
     var body: some View {
         let today = CivilDate.today()
@@ -328,8 +384,14 @@ struct MonthWidgetView: View {
                                     .font(.caption.weight(snap.day == today ? .bold : .regular))
                                     .foregroundStyle(snap.day == today ? Color.white : color(snap))
                                     .frame(width: 22, height: 22)
-                                    .background(snap.day == today ? Color.accentColor : .clear, in: Circle())
-                                Circle().fill(snap.open > 0 ? Color.accentColor : .clear).frame(width: 4, height: 4)
+                                    .background(snap.day == today ? Color.accentColor : (snap.isLeave ? Color.green.opacity(0.25) : .clear), in: Circle())
+                                HStack(spacing: 1) {
+                                    ForEach(0..<min(snap.open, family == .systemExtraLarge ? 5 : 3), id: \.self) { _ in
+                                        Circle().fill(Color.accentColor).frame(width: 4, height: 4)
+                                    }
+                                    if !snap.personal.isEmpty { Circle().fill(Color.pink).frame(width: 4, height: 4) }
+                                    if snap.open == 0 && snap.personal.isEmpty { Circle().fill(.clear).frame(width: 4, height: 4) }
+                                }
                             }
                             .frame(maxWidth: .infinity)
                             .opacity(snap.day.month == today.month ? 1 : 0.3)
@@ -356,8 +418,8 @@ struct MonthWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "MonthWidget", provider: DaysProvider(range: .month)) { MonthWidgetView(entry: $0) }
             .configurationDisplayName("Ay")
-            .description("Ay takvimi: tatiller, hafta sonları ve görev yoğunluğu.")
-            .supportedFamilies([.systemLarge])
+            .description("Ay takvimi: tatiller, izin günleri (yeşil), görev yoğunluğu ve özel günler (pembe).")
+            .supportedFamilies([.systemLarge, .systemExtraLarge])
     }
 }
 
@@ -415,6 +477,7 @@ struct InfoEntry: TimelineEntry {
     let holidays: [Holiday]
     let leave: LeaveSummary?
     var bridge: BridgeSuggestion?
+    var personal: [PersonalEvent] = []
 }
 
 struct InfoProvider: TimelineProvider {
@@ -425,7 +488,7 @@ struct InfoProvider: TimelineProvider {
     }
     private func load() -> InfoEntry {
         InfoEntry(date: .now, holidays: WidgetData.upcoming(limit: 3), leave: WidgetData.leaveSummary(),
-                  bridge: WidgetData.nextBridge())
+                  bridge: WidgetData.nextBridge(), personal: WidgetData.personalUpcoming(limit: 3))
     }
 }
 
@@ -436,11 +499,13 @@ struct UpcomingWidgetView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Label("Yaklaşan", systemImage: "sparkles").font(.caption.weight(.bold)).foregroundStyle(.secondary)
-            ForEach(entry.holidays.prefix(family == .systemSmall ? 2 : 3)) { h in
+            let rows = merged.prefix(family == .systemSmall ? 2 : 3)
+            ForEach(rows, id: \.id) { r in
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(h.name).font(.caption.weight(.semibold)).lineLimit(2)
-                    let n = CivilDate.today().days(to: h.date)
-                    Text(n == 0 ? "bugün" : "\(n) gün sonra · \(h.date.day) \(h.date.monthName)")
+                    Text(r.title).font(.caption.weight(.semibold)).lineLimit(2)
+                        .foregroundStyle(r.personal ? Color.pink : .primary)
+                    let n = CivilDate.today().days(to: r.day)
+                    Text(n == 0 ? "bugün" : "\(n) gün sonra · \(r.day.day) \(r.day.monthName)")
                         .font(.caption2).foregroundStyle(.secondary)
                 }
             }
@@ -450,11 +515,20 @@ struct UpcomingWidgetView: View {
     }
 }
 
+extension UpcomingWidgetView {
+    struct Row { var id: String; var title: String; var day: CivilDate; var personal: Bool }
+    var merged: [Row] {
+        (entry.holidays.map { Row(id: "h-\($0.id)", title: $0.name, day: $0.date, personal: false) }
+         + entry.personal.map { Row(id: $0.id, title: $0.title, day: $0.day, personal: true) })
+            .sorted { $0.day < $1.day }
+    }
+}
+
 struct UpcomingWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "UpcomingWidget", provider: InfoProvider()) { UpcomingWidgetView(entry: $0) }
-            .configurationDisplayName("Yaklaşan özel günler")
-            .description("Sıradaki tatil, bayram ve özel günler.")
+            .configurationDisplayName("Yaklaşan")
+            .description("Sıradaki tatil ve bayramlar, doğum günleri, fatura ve araç tarihleri.")
             .supportedFamilies([.systemSmall, .systemMedium])
     }
 }
