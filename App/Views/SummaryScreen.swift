@@ -193,7 +193,9 @@ struct SummaryScreen: View {
     }
 
     private func toolLink<D: View>(_ title: String, _ symbol: String, @ViewBuilder destination: @escaping () -> D) -> some View {
-        NavigationLink(destination: destination) {
+        NavigationLink {
+            destination()
+        } label: {
             HStack {
                 Label(title, systemImage: symbol)
                 Spacer()

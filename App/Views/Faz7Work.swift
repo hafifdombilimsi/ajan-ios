@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import UIKit
 import AjandaCore
 
 // MARK: - Kurum dosyası
@@ -645,7 +646,8 @@ struct ActivityReportView: View {
     }
 
     var body: some View {
-        let (from, through) = range.bounds(custom: (customFrom, customTo))
+        let bounds = range.bounds(custom: (customFrom, customTo))
+        let from = bounds.0, through = bounds.1
         let list = rows
         let totals = WorkLogSummary.totals(list.map { WorkLogRecord(day: $0.day, org: $0.org, minutes: $0.minutes) })
         List {

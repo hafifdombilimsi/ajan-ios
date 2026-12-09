@@ -236,7 +236,7 @@ struct AjanShortcuts: AppShortcutsProvider {
                     phrases: ["\(.applicationName) sıradaki iş ne", "\(.applicationName) sıradaki iş"],
                     shortTitle: "Sıradaki iş", systemImageName: "arrow.right.circle")
         AppShortcut(intent: AddFromTemplateIntent(),
-                    phrases: ["\(.applicationName) şablondan ekle", "\(.applicationName) \(\.$template) ekle"],
+                    phrases: ["\(.applicationName) şablondan ekle", "\(.applicationName) ile şablondan görev ekle"],
                     shortTitle: "Şablondan ekle", systemImageName: "doc.on.doc")
     }
 }
