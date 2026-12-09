@@ -294,8 +294,6 @@ struct PersonalScreen: View {
     }
 }
 
-}
-
 struct PersonalDateEditor: View {
     let entry: PersonalDate?
     @Environment(\.modelContext) private var context
