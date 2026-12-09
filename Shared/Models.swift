@@ -38,6 +38,14 @@ final class AgendaItem {
     /// Kaç kez kaçırılan iş olarak taşındı
     var carriedCount: Int = 0
 
+    // Faz 6: kişi ve adres
+    var contactName: String = ""
+    var contactPhone: String = ""
+    var contactEmail: String = ""
+    var address: String = ""
+    var latitude: Double?
+    var longitude: Double?
+
     init(title: String, day: CivilDate, minuteOfDay: Int? = nil, orgShortName: String? = nil, order: Int = 0) {
         self.title = title
         self.dayISO = day.iso
@@ -113,6 +121,8 @@ final class LeaveEntry {
     var typeRaw: String = LeaveType.annual.rawValue
     var note: String = ""
     var createdAt: Date = Date()
+    /// Faz 6: kesinleşmemiş, yıl planındaki taslak izin (bakiyeden düşmez, ayrı gösterilir)
+    var isDraft: Bool = false
 
     init(start: CivilDate, end: CivilDate, type: LeaveType, note: String = "") {
         self.startISO = start.iso
@@ -133,6 +143,8 @@ final class OrgEntry {
     var shortName: String = ""
     var colorHex: String = "#1E5AFF"
     var createdAt: Date = Date()
+    /// Faz 6: kurumlu görevde adres boşsa önerilir
+    var address: String = ""
 
     init(name: String, shortName: String, colorHex: String) {
         self.name = name
@@ -274,7 +286,18 @@ enum AjanSchema {
     static let models: [any PersistentModel.Type] = [
         AgendaItem.self, DayNote.self, LeaveEntry.self, OrgEntry.self, WorkedWeekend.self,
         PageScan.self, Habit.self, HabitCheck.self,
-        TagEntry.self, SubTask.self, RecurringSeries.self
+        TagEntry.self, SubTask.self, RecurringSeries.self,
+        // Faz 6
+        TaskTemplate.self, OvertimeEntry.self, TaskAttachment.self,
+        // Faz 7
+        OrgContact.self, OrgSite.self, OrgAsset.self, OrgNote.self, WorkLog.self, Expense.self, DutyTrip.self,
+        PersonalDate.self, Bill.self, BillPayment.self, Vehicle.self, VehicleDate.self,
+    ]
+
+    static let seedTemplates: [(name: String, title: String, steps: String)] = [
+        ("Arıza ziyareti", "Arıza ziyareti", "Arıza kaydını al\nCihaz ve bağlantıları kontrol et\nLog ve ekran görüntüsü al\nMüdahale et\nMuhataba bilgi ver"),
+        ("Toplantı hazırlığı", "Toplantı hazırlığı", "Gündemi netleştir\nSunum / dokümanları hazırla\nKatılımcılara davet gönder"),
+        ("Rapor teslimi", "Rapor teslimi", "Verileri topla\nRaporu yaz\nKontrol ettir\nTeslim et"),
     ]
 
     static let seedTags: [(String, String, String)] = [
@@ -294,4 +317,341 @@ enum AjanSchema {
         ("Ziraat Bankası", "Ziraat", "#2DA44E"),
         ("Jandarma", "Jandarma", "#7A5AF8"),
     ]
+}
+
+// MARK: - Faz 6
+
+/// Görev şablonu: "Arıza ziyareti" gibi hazır görev + adım listesi.
+@Model
+final class TaskTemplate {
+    var uid: String = UUID().uuidString
+    var name: String = ""
+    var title: String = ""
+    var detail: String = ""
+    /// Satır satır adımlar
+    var stepsText: String = ""
+    var tagUIDs: String = ""
+    var orgShortName: String?
+    var priority: Int = 0
+    var minuteOfDay: Int?
+    var reminderOffsets: String = ""
+    var contactName: String = ""
+    var contactPhone: String = ""
+    var address: String = ""
+    var order: Int = 0
+    var useCount: Int = 0
+    var createdAt: Date = Date()
+
+    init(name: String, title: String, order: Int) {
+        self.name = name
+        self.title = title
+        self.order = order
+    }
+
+    var steps: [String] { TemplateEntry.steps(stepsText) }
+}
+
+/// Fazla mesai / hafta sonu-tatil çalışması kaydı.
+@Model
+final class OvertimeEntry {
+    var uid: String = UUID().uuidString
+    var dayISO: String = ""
+    var minutes: Int = 0
+    var kindRaw: String = OvertimeKind.weekday.rawValue
+    var note: String = ""
+    var createdAt: Date = Date()
+
+    init(day: CivilDate, minutes: Int, kind: OvertimeKind, note: String = "") {
+        self.dayISO = day.iso
+        self.minutes = minutes
+        self.kindRaw = kind.rawValue
+        self.note = note
+    }
+
+    var kind: OvertimeKind { OvertimeKind(rawValue: kindRaw) ?? .weekday }
+    var day: CivilDate { CivilDate(iso: dayISO) ?? .today() }
+    var record: OvertimeRecord { OvertimeRecord(day: day, minutes: minutes, kind: kind) }
+}
+
+/// Göreve, iş kaydına ya da masrafa eklenen dosya (fotoğraf, PDF, fiş).
+@Model
+final class TaskAttachment {
+    var uid: String = UUID().uuidString
+    var parentUID: String = ""
+    /// "item" (görev), "worklog", "expense"
+    var parentKindRaw: String = "item"
+    var fileName: String = ""
+    /// "image", "pdf", "other"
+    var typeRaw: String = "image"
+    @Attribute(.externalStorage) var data: Data?
+    @Attribute(.externalStorage) var thumbnail: Data?
+    var ocrText: String = ""
+    var byteCount: Int = 0
+    var createdAt: Date = Date()
+
+    init(parentUID: String, parentKind: String = "item", fileName: String, type: String, data: Data?) {
+        self.parentUID = parentUID
+        self.parentKindRaw = parentKind
+        self.fileName = fileName
+        self.typeRaw = type
+        self.data = data
+        self.byteCount = data?.count ?? 0
+    }
+}
+
+// MARK: - Faz 7: kurum dosyası
+
+@Model
+final class OrgContact {
+    var uid: String = UUID().uuidString
+    var orgShortName: String = ""
+    var name: String = ""
+    var role: String = ""
+    var phone: String = ""
+    var email: String = ""
+    var note: String = ""
+    var order: Int = 0
+    var createdAt: Date = Date()
+
+    init(org: String, name: String) {
+        self.orgShortName = org
+        self.name = name
+    }
+}
+
+@Model
+final class OrgSite {
+    var uid: String = UUID().uuidString
+    var orgShortName: String = ""
+    var name: String = ""
+    var address: String = ""
+    var latitude: Double?
+    var longitude: Double?
+    var note: String = ""
+    var createdAt: Date = Date()
+
+    init(org: String, name: String) {
+        self.orgShortName = org
+        self.name = name
+    }
+}
+
+@Model
+final class OrgAsset {
+    var uid: String = UUID().uuidString
+    var orgShortName: String = ""
+    var siteUID: String?
+    /// "device", "circuit", "line", "other"
+    var kindRaw: String = "device"
+    var name: String = ""
+    /// Seri no, devre no
+    var identifier: String = ""
+    var detail: String = ""
+    var createdAt: Date = Date()
+
+    init(org: String, name: String, kind: String) {
+        self.orgShortName = org
+        self.name = name
+        self.kindRaw = kind
+    }
+}
+
+@Model
+final class OrgNote {
+    var uid: String = UUID().uuidString
+    var orgShortName: String = ""
+    var text: String = ""
+    /// Gizli not: her açılışta Face ID ister, aramaya, widget'a ve PDF'e girmez
+    var isSecret: Bool = false
+    var updatedAt: Date = Date()
+
+    init(org: String, text: String, isSecret: Bool) {
+        self.orgShortName = org
+        self.text = text
+        self.isSecret = isSecret
+    }
+}
+
+/// Görev tamamlanınca doldurulan iş kaydı.
+@Model
+final class WorkLog {
+    var uid: String = UUID().uuidString
+    var itemUID: String = ""
+    var orgShortName: String?
+    var dayISO: String = ""
+    var summary: String = ""
+    var minutes: Int = 0
+    var materials: String = ""
+    var siteUID: String?
+    var assetUIDs: String = ""
+    var createdAt: Date = Date()
+
+    init(itemUID: String, day: CivilDate, org: String?) {
+        self.itemUID = itemUID
+        self.dayISO = day.iso
+        self.orgShortName = org
+    }
+
+    var day: CivilDate { CivilDate(iso: dayISO) ?? .today() }
+}
+
+/// Masraf (tutar kuruş olarak).
+@Model
+final class Expense {
+    var uid: String = UUID().uuidString
+    var dayISO: String = ""
+    var categoryRaw: String = ExpenseCategory.other.rawValue
+    var amountKurus: Int = 0
+    var currency: String = "TL"
+    var note: String = ""
+    var orgShortName: String?
+    var itemUID: String?
+    var isReimbursable: Bool = false
+    var reimbursed: Bool = false
+    var createdAt: Date = Date()
+
+    init(day: CivilDate, amount: Int, category: ExpenseCategory) {
+        self.dayISO = day.iso
+        self.amountKurus = amount
+        self.categoryRaw = category.rawValue
+    }
+
+    var category: ExpenseCategory { ExpenseCategory(rawValue: categoryRaw) ?? .other }
+    var day: CivilDate { CivilDate(iso: dayISO) ?? .today() }
+    var record: ExpenseRecord {
+        ExpenseRecord(day: day, amount: amountKurus, category: category, org: orgShortName,
+                      reimbursable: isReimbursable, reimbursed: reimbursed)
+    }
+}
+
+/// Şehir dışı görev (harcırah için).
+@Model
+final class DutyTrip {
+    var uid: String = UUID().uuidString
+    var startISO: String = ""
+    var endISO: String = ""
+    var place: String = ""
+    var orgShortName: String?
+    var note: String = ""
+    var createdAt: Date = Date()
+
+    init(start: CivilDate, end: CivilDate, place: String) {
+        self.startISO = start.iso
+        self.endISO = end.iso
+        self.place = place
+    }
+
+    var start: CivilDate { CivilDate(iso: startISO) ?? .today() }
+    var end: CivilDate { CivilDate(iso: endISO) ?? .today() }
+}
+
+// MARK: - Faz 7: kişisel
+
+/// Doğum günü, yıldönümü, anma...
+@Model
+final class PersonalDate {
+    var uid: String = UUID().uuidString
+    /// "birthday", "anniversary", "memorial", "other"
+    var kindRaw: String = "birthday"
+    var name: String = ""
+    var month: Int = 1
+    var day: Int = 1
+    var year: Int?
+    var contactPhone: String = ""
+    /// 0 = yalnızca o gün; 3 = 3 gün önce de
+    var remindDaysBefore: Int = 0
+    var note: String = ""
+    var createdAt: Date = Date()
+
+    init(kind: String, name: String, month: Int, day: Int, year: Int?) {
+        self.kindRaw = kind
+        self.name = name
+        self.month = month
+        self.day = day
+        self.year = year
+    }
+
+    var annual: AnnualDate { AnnualDate(month: month, day: day, year: year) }
+}
+
+/// Fatura / abonelik.
+@Model
+final class Bill {
+    var uid: String = UUID().uuidString
+    var name: String = ""
+    /// "electric", "water", "gas", "internet", "phone", "rent", "dues", "subscription", "other"
+    var categoryRaw: String = "other"
+    var ruleJSON: String = ""
+    var startISO: String = ""
+    var amountKurus: Int?
+    var isAutoPay: Bool = false
+    var remindDaysBefore: Int = 0
+    var isActive: Bool = true
+    var createdAt: Date = Date()
+
+    init(name: String, category: String, rule: RecurrenceRule, start: CivilDate) {
+        self.name = name
+        self.categoryRaw = category
+        self.ruleJSON = rule.encoded()
+        self.startISO = start.iso
+    }
+
+    var rule: RecurrenceRule {
+        get { RecurrenceRule.decode(ruleJSON) ?? .monthly(day: 15) }
+        set { ruleJSON = newValue.encoded() }
+    }
+    var start: CivilDate { CivilDate(iso: startISO) ?? .today() }
+}
+
+@Model
+final class BillPayment {
+    var uid: String = UUID().uuidString
+    var billUID: String = ""
+    var dueISO: String = ""
+    var paidISO: String?
+    var amountKurus: Int?
+    var createdAt: Date = Date()
+
+    init(billUID: String, due: CivilDate) {
+        self.billUID = billUID
+        self.dueISO = due.iso
+    }
+}
+
+@Model
+final class Vehicle {
+    var uid: String = UUID().uuidString
+    var name: String = ""
+    var plate: String = ""
+    var note: String = ""
+    var createdAt: Date = Date()
+
+    init(name: String, plate: String) {
+        self.name = name
+        self.plate = plate
+    }
+}
+
+@Model
+final class VehicleDate {
+    var uid: String = UUID().uuidString
+    var vehicleUID: String = ""
+    var kindRaw: String = VehicleDateKind.inspection.rawValue
+    var dueISO: String = ""
+    /// "30,7" gün önce
+    var reminders: String = ""
+    var doneISO: String?
+    var note: String = ""
+    var createdAt: Date = Date()
+
+    init(vehicleUID: String, kind: VehicleDateKind, due: CivilDate) {
+        self.vehicleUID = vehicleUID
+        self.kindRaw = kind.rawValue
+        self.dueISO = due.iso
+        self.reminders = kind.defaultReminders.map(String.init).joined(separator: ",")
+    }
+
+    var kind: VehicleDateKind { VehicleDateKind(rawValue: kindRaw) ?? .other }
+    var due: CivilDate { CivilDate(iso: dueISO) ?? .today() }
+    var reminderDays: [Int] { reminders.split(separator: ",").compactMap { Int($0) } }
 }

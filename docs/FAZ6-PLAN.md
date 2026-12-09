@@ -1,6 +1,6 @@
 # Faz 6 Çalışma Planı: Klavye, Widget'lar, İş Takibi ve Güvenlik
 
-> Durum: Plan (henüz uygulanmadı) · Hazırlanma: 9 Aralık 2026
+> Durum: Uygulanıyor (Faz 7 ile birlikte tek sürüm 0.7.0) · Hazırlanma: 9 Aralık 2026
 > Hedef sürüm: **0.6.0**, tek TestFlight derlemesi olarak toplu çıkacak.
 
 ## 1. Özet
@@ -380,8 +380,8 @@ Plan aşağıdaki varsayılanlarla ilerler; Selim farklı isterse kolayca deği�
 3. Aylık widget **küçük boy eklenmez** (okunmuyor).
 4. iPad ekstra büyük aylık widget **en sona**, CI görüntüleri iyi çıkarsa yapılır.
 5. iPad ekran görüntülerinde ciddi bozukluk çıkarsa: düzeltilsin mi, yoksa iPad desteği bir sonraki faza kadar kapatılsın mı?
-6. Mesai kuralı: **1 gün izin = 8 saat**, hafta sonu/tatil çalışmasının **1 günü = 1 gün** telafi izni. Kurumda farklıysa (ör. tatil çalışması 2 gün sayılıyorsa) söylenecek.
-7. Telafi izninin bir son kullanma süresi var mı? (Varsa süre girilir, yoksa birikir.)
+6. ✅ Mesai kuralı (Selim): **Pazar ve resmi tatilde çalışılan 1 gün = 1 gün** telafi izni. **Cumartesi** kurumda mesai günü sayıldığı için çalışılsa da **izin kazandırmaz**. Hafta içi fazla mesai saatleri yalnızca kaydedilir (ayardan istenirse 8 saat = 1 gün izne çevrilir, varsayılan kapalı).
+7. ✅ Telafi izninin son kullanma süresi **yok**, birikir.
 8. Haftalık gözden geçirme **Pazar 20:00**, varsayılan açık.
 9. Spotlight varsayılan **açık**.
 10. Örnek şablonlar: **Arıza ziyareti, Toplantı hazırlığı, Rapor teslimi**.

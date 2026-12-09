@@ -1,6 +1,6 @@
 # Faz 7 Çalışma Planı: Kurum Dosyası, İş Kaydı, Masraf ve Kişisel Takip
 
-> Durum: Plan (henüz uygulanmadı) · Hazırlanma: 9 Aralık 2026
+> Durum: Uygulanıyor (Faz 6 ile birlikte tek sürüm 0.7.0) · Hazırlanma: 9 Aralık 2026
 > Ön koşul: Faz 6 (0.6.0) yayında. Hedef sürüm: **0.7.0**, tek TestFlight derlemesi.
 
 ## 1. Özet
@@ -225,8 +225,8 @@ Plan aşağıdaki varsayılanlarla ilerler; Selim farklı isterse değişir:
 4. İş kaydı önerisi **yalnızca kurumlu görevlerde**.
 5. Faaliyet raporu bildirimi **ayın son iş günü 17:00**.
 6. Harcırah günlük tutarı: Selim girecek (kuruma göre değişiyor).
-7. Faaliyet raporu için kurumun belirli bir formatı var mı? Varsa örnek bir rapor paylaşılırsa PDF ona benzetilir.
-8. Kapsam tek sürüm mü (0.7.0), iki parça mı (0.7.0 kişisel + 0.7.1 iş)?
+7. ✅ Kurumun belirli bir faaliyet raporu formatı **yok**; sade tablo + özet kullanılır.
+8. ✅ Faz 6 ve Faz 7 **tek sürümde (0.7.0)** çıkar.
 
 ## 12. Sonraki fazlara bırakılanlar
 
