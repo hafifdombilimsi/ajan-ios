@@ -17,6 +17,7 @@ struct SummaryScreen: View {
     @Query private var checks: [HabitCheck]
     @State private var range: Range = .month
     @State private var showSettings = false
+    @State private var reviewing = false
 
     private var today: CivilDate { .today() }
 
@@ -128,6 +129,9 @@ struct SummaryScreen: View {
                                     }
                             }
                             .frame(height: CGFloat(orgBuckets.count) * 30 + 20)
+                            NavigationLink { OrgReportView(from: rangeStart, through: today) } label: {
+                                Label("Kurum raporu (PDF)", systemImage: "chart.bar.doc.horizontal").font(.subheadline)
+                            }
                         }
                     }
 
@@ -137,6 +141,16 @@ struct SummaryScreen: View {
                                 HabitStrip(habit: h, checks: checks, today: today)
                             }
                         }
+                    }
+
+                    card("Araçlar") {
+                        toolRow("Haftayı gözden geçir", "calendar.badge.checkmark") { reviewing = true }
+                        toolLink("Faaliyet raporu", "doc.text.magnifyingglass") { ActivityReportView() }
+                        toolLink("Masraflar ve harcırah", "turkishlirasign.circle") { ExpensesScreen() }
+                        toolLink("Mesai kayıtları", "clock.badge.checkmark") { OvertimeListView() }
+                        toolLink("Yıllık izin planı", "calendar") { YearPlanScreen() }
+                        toolLink("Kişisel: özel günler, faturalar, araç", "person.crop.circle") { PersonalScreen() }
+                        toolLink("Kurum dosyaları", "building.2") { OrgsScreen() }
                     }
 
                     card("\(today.year) yılı") {
@@ -152,7 +166,43 @@ struct SummaryScreen: View {
                 }
             }
             .sheet(isPresented: $showSettings) { SettingsScreen() }
+            .sheet(isPresented: $reviewing) { WeeklyReviewSheet() }
+            .navigationDestination(isPresented: Binding { nav.summaryDestination != nil } set: { if !$0 { nav.summaryDestination = nil } }) {
+                switch nav.summaryDestination {
+                case .report: ActivityReportView()
+                case .personal: PersonalScreen()
+                case .expenses: ExpensesScreen()
+                case .orgs: OrgsScreen()
+                case .none: EmptyView()
+                }
+            }
         }
+    }
+
+    private func toolRow(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Label(title, systemImage: symbol)
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .padding(.vertical, 4)
+    }
+
+    private func toolLink<D: View>(_ title: String, _ symbol: String, @ViewBuilder destination: @escaping () -> D) -> some View {
+        NavigationLink(destination: destination) {
+            HStack {
+                Label(title, systemImage: symbol)
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .padding(.vertical, 4)
     }
 
     private func color(for short: String) -> Color {

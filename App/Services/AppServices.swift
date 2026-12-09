@@ -104,6 +104,7 @@ enum AppMaintenance {
         SeriesEngine.generateAll(context: context, calendar: AjanCalendar.make(context: context))
         autoCarryIfNeeded(context: context)
         seedTemplatesIfNeeded(context: context)
+        AgendaOps.removeDuplicateTemplates(context: context)
         try? context.save()
         SpotlightIndexer.reindexIfNeeded(context: context)
         AutoBackup.runIfDue(context: context)

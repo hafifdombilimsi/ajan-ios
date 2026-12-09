@@ -364,7 +364,7 @@ enum LeaveData {
     }
 
     static func summary(context: ModelContext) -> LeaveSummary {
-        let leaves = (try? context.fetch(FetchDescriptor<LeaveEntry>())) ?? []
+        let leaves = ((try? context.fetch(FetchDescriptor<LeaveEntry>())) ?? []).filter { !$0.isDraft }
         return LeaveCalculator(policy: policy(), calendar: AjanCalendar.make(context: context))
             .summary(on: .today(), records: leaves.map(\.record))
     }

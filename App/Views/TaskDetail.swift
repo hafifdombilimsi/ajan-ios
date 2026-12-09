@@ -15,6 +15,11 @@ struct TaskDetailSheet: View {
     @State private var editingSeries: RecurringSeries?
     @State private var makingSeries = false
     @State private var confirmDelete = false
+    @Query private var orgContacts: [OrgContact]
+    @Query private var orgSites: [OrgSite]
+    @State private var savingTemplate = false
+    @State private var templateName = ""
+    @State private var templateSaved = false
 
     init(item: AgendaItem) {
         self.item = item
@@ -70,6 +75,35 @@ struct TaskDetailSheet: View {
                     }
                 }
 
+                ContactSection(name: $item.contactName, phone: $item.contactPhone, email: $item.contactEmail,
+                               orgContacts: orgContacts.filter { $0.orgShortName == item.orgShortName })
+
+                Section {
+                    AddressField(address: $item.address, lat: item.latitude, lon: item.longitude)
+                    let org = orgs.first { $0.shortName == item.orgShortName }
+                    let sites = orgSites.filter { $0.orgShortName == item.orgShortName && !$0.address.isEmpty }
+                    if item.address.isEmpty, org.map({ !$0.address.isEmpty }) == true || !sites.isEmpty {
+                        Menu("Kurum adresini kullan", systemImage: "building.2") {
+                            if let org, !org.address.isEmpty {
+                                Button(org.shortName) { item.address = org.address }
+                            }
+                            ForEach(sites) { site in
+                                Button(site.name) {
+                                    item.address = site.address
+                                    item.latitude = site.latitude
+                                    item.longitude = site.longitude
+                                }
+                            }
+                        }
+                    }
+                } header: {
+                    Text("Adres")
+                }
+
+                AttachmentsSection(parentUID: item.uid)
+
+                ItemWorkSection(item: item)
+
                 Section {
                     ForEach(subtasks) { sub in
                         SubtaskRow(sub: sub)
@@ -114,8 +148,28 @@ struct TaskDetailSheet: View {
                 }
 
                 Section {
+                    Button(templateSaved ? "Şablon kaydedildi" : "Şablon olarak kaydet",
+                           systemImage: templateSaved ? "checkmark" : "doc.on.doc") {
+                        templateName = item.title
+                        savingTemplate = true
+                    }
+                    .disabled(templateSaved)
                     Button("Görevi sil", systemImage: "trash", role: .destructive) { confirmDelete = true }
                 }
+            }
+            .keyboardDone()
+            .alert("Şablon adı", isPresented: $savingTemplate) {
+                TextField("ör. Arıza ziyareti", text: $templateName)
+                Button("Kaydet") {
+                    let name = templateName.trimmingCharacters(in: .whitespaces)
+                    guard !name.isEmpty else { return }
+                    _ = AgendaOps.makeTemplate(from: item, name: name, context: context)
+                    try? context.save()
+                    templateSaved = true
+                }
+                Button("Vazgeç", role: .cancel) {}
+            } message: {
+                Text("Başlık, not, adımlar, etiketler, kurum ve kişi şablona kaydedilir. Hızlı girişte /ad yazarak kullanabilirsin.")
             }
             .environment(\.locale, Locale(identifier: "tr_TR"))
             .navigationTitle("Görev")

@@ -49,6 +49,11 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSCameraUsageDescription: Ajanda sayfanı tarayıp günlere eklemek için kamera kullanılır.
         NSCalendarsFullAccessUsageDescription: Gün, hafta ve ay ekranlarında iOS Takvim etkinliklerini göstermek ve istersen saatli görevleri takvime eklemek için takvim kullanılır.
+        NSFaceIDUsageDescription: Ajan'ı yalnızca senin açabilmen için Face ID kullanılır.
+        NSContactsUsageDescription: Görevlere kişi eklemek ve rehberdeki doğum günlerini özel günlere aktarmak için kişiler kullanılır.
+        NSPhotoLibraryUsageDescription: Görevlere, iş kayıtlarına ve masraflara fotoğraf eklemek için fotoğraflar kullanılır.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
         UIBackgroundModes: [remote-notification, fetch]
         BGTaskSchedulerPermittedIdentifiers: [com.hafifdombilimsi.ajan.refresh]
         CFBundleURLTypes:

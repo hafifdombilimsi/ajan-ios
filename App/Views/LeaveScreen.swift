@@ -21,7 +21,7 @@ struct LeaveScreen: View {
 
     var body: some View {
         NavigationStack {
-            let summary = calculator.summary(on: .today(), records: leaves.map(\.record))
+            let summary = calculator.summary(on: .today(), records: leaves.filter { !$0.isDraft }.map(\.record))
             List {
                 Section {
                     VStack(alignment: .leading, spacing: 12) {
@@ -43,6 +43,8 @@ struct LeaveScreen: View {
                     .padding(.vertical, 6)
                 }
 
+                OvertimeCard()
+
                 BridgeSection(calculator: calculator, leaves: leaves, balance: summary.balanceAfterPlanned)
 
                 Section("İzinler") {
@@ -55,7 +57,8 @@ struct LeaveScreen: View {
                         let off = calculator.totalDaysOff(record)
                         VStack(alignment: .leading, spacing: 3) {
                             HStack {
-                                Text(leave.type.title).font(.headline)
+                                Text(leave.type.title + (leave.isDraft ? " · taslak" : "")).font(.headline)
+                                    .foregroundStyle(leave.isDraft ? .secondary : .primary)
                                 Spacer()
                                 Text(record.type.consumesAnnualBalance
                                      ? "\(charged.formatted(.number.precision(.fractionLength(0...1)))) gün"
@@ -78,7 +81,12 @@ struct LeaveScreen: View {
             }
             .navigationTitle("İzin")
             .toolbar {
-                Button("İzin ekle", systemImage: "plus") { showingAdd = true }
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink { YearPlanScreen() } label: { Label("Yıl planı", systemImage: "calendar") }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button("İzin ekle", systemImage: "plus") { showingAdd = true }
+                }
             }
             .sheet(isPresented: $showingAdd) {
                 AddLeaveSheet(calculator: calculator)
@@ -103,6 +111,7 @@ struct AddLeaveSheet: View {
     @State private var end = Date()
     @State private var type: LeaveType = .annual
     @State private var note = ""
+    @State private var draft = false
 
     private var record: LeaveRecord {
         LeaveRecord(start: CivilDate(date: start), end: CivilDate(date: max(start, end)), type: type, note: note)
@@ -117,13 +126,21 @@ struct AddLeaveSheet: View {
                 DatePicker("Başlangıç", selection: $start, displayedComponents: .date)
                 DatePicker("Bitiş", selection: $end, in: start..., displayedComponents: .date)
                 TextField("Not", text: $note)
+                Toggle("Taslak (yalnızca yıl planında)", isOn: $draft)
                 Section {
                     let charged = calculator.chargeableDays(record)
                     LabeledContent("Bakiyeden düşecek", value: type.consumesAnnualBalance
                                    ? "\(charged.formatted(.number.precision(.fractionLength(0...1)))) gün" : "—")
                     LabeledContent("Kesintisiz tatil", value: "\(calculator.totalDaysOff(record)) gün")
+                } footer: {
+                    if type == .compensatory {
+                        Text("Telafi izni yıllık izinden düşmez, mesai kayıtlarından kazanılan bakiyeden düşer.")
+                    } else if draft {
+                        Text("Taslak izin bakiyeden düşmez; kesinleşince taslağı kaldır.")
+                    }
                 }
             }
+            .keyboardDone()
             .environment(\.locale, Locale(identifier: "tr_TR"))
             .navigationTitle("İzin ekle")
             .navigationBarTitleDisplayMode(.inline)
@@ -132,7 +149,12 @@ struct AddLeaveSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Kaydet") {
                         let r = record
-                        context.insert(LeaveEntry(start: r.start, end: r.end, type: r.type, note: r.note))
+                        let l = LeaveEntry(start: r.start, end: r.end, type: r.type, note: r.note)
+                        l.isDraft = draft
+                        context.insert(l)
+                        try? context.save()
+                        AppGroup.reloadWidgets()
+                        NotificationScheduler.scheduleRebuild()
                         dismiss()
                     }
                 }
