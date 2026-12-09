@@ -1,6 +1,6 @@
 # Faz 6 Çalışma Planı: Klavye, Widget'lar, İş Takibi ve Güvenlik
 
-> Durum: Uygulanıyor (Faz 7 ile birlikte tek sürüm 0.7.0) · Hazırlanma: 9 Aralık 2026
+> Durum: Uygulandı, 0.7.0 (Faz 7 ile birlikte). Ertelenen: hızlı girişte @kişi (hatırlatma sözdizimiyle çakışıyor) · Hazırlanma: 9 Aralık 2026
 > Hedef sürüm: **0.6.0**, tek TestFlight derlemesi olarak toplu çıkacak.
 
 ## 1. Özet

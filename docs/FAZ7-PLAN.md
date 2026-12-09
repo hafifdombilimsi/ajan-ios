@@ -1,6 +1,6 @@
 # Faz 7 Çalışma Planı: Kurum Dosyası, İş Kaydı, Masraf ve Kişisel Takip
 
-> Durum: Uygulanıyor (Faz 6 ile birlikte tek sürüm 0.7.0) · Hazırlanma: 9 Aralık 2026
+> Durum: Uygulandı, 0.7.0 (Faz 6 ile birlikte) · Hazırlanma: 9 Aralık 2026
 > Ön koşul: Faz 6 (0.6.0) yayında. Hedef sürüm: **0.7.0**, tek TestFlight derlemesi.
 
 ## 1. Özet
