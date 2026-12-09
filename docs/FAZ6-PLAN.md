@@ -1,11 +1,11 @@
-# Faz 6 Çalışma Planı: Klavye, Widget'lar, Şablonlar, Mesai ve Haftalık Düzen
+# Faz 6 Çalışma Planı: Klavye, Widget'lar, İş Takibi ve Güvenlik
 
 > Durum: Plan (henüz uygulanmadı) · Hazırlanma: 9 Aralık 2026
 > Hedef sürüm: **0.6.0**, tek TestFlight derlemesi olarak toplu çıkacak.
 
 ## 1. Özet
 
-Faz 5 (0.5.0) sorunsuz çalışıyor; iCloud eşitlemesi her açılışta güncelleniyor, kullanımda büyük bir sorun yok. Faz 6 iki parçadan oluşuyor: her gün hissedilen küçük rötuşlar (A-E) ve ajandayı iş takibinde daha güçlü yapan yeni özellikler (F-J):
+Faz 5 (0.5.0) sorunsuz çalışıyor; iCloud eşitlemesi her açılışta güncelleniyor, kullanımda büyük bir sorun yok. Faz 6 iki parçadan oluşuyor: her gün hissedilen küçük rötuşlar (A-E) ajandayı iş takibinde daha güçlü yapan yeni özellikler (F-J) ve görevi zenginleştiren, veriyi koruyan eklemeler (K-P):
 
 | # | Özellik | Kısa açıklama |
 | --- | --- | --- |
@@ -19,10 +19,16 @@ Faz 5 (0.5.0) sorunsuz çalışıyor; iCloud eşitlemesi her açılışta günce
 | H | Kurum raporu | Kurum bazında iş listesi ve sayıları; ay, yıl ya da özel aralık; PDF |
 | I | Spotlight ve Siri | Görevler iPhone aramasında çıkar; Siri'ye yeni sorular ("yarın ne var", "kaç gün iznim kaldı") |
 | J | Haftalık gözden geçirme | Pazar akşamı kısa ekran: geçen hafta, kalanlar, yeni haftaya taşıma |
+| K | Face ID kilidi | Uygulama açılırken Face ID; Ayarlar'dan açılıp kapatılır (varsayılan kapalı) |
+| L | Otomatik yedek | Haftada bir iCloud Drive'a yedek, son 8 yedek saklanır |
+| M | Görevde kişi | Rehberden kişi bağlama; tek dokunuşla arama, mesaj, WhatsApp |
+| N | Görevde adres | Adres ekleme; tek dokunuşla Haritalar'da yol tarifi (konum takibi yok) |
+| O | Göreve dosya ekleme | Fotoğraf, PDF, tutanak doğrudan göreve |
+| P | Yıllık izin planı | 12 ay tek ekranda: tatiller, izinler, köprü fırsatları |
 
 **Kapsam dışı:** Canlı Etkinlik / Dynamic Island (Selim istemiyor: pil tüketiyor, gereksiz). Apple Watch, konum tabanlı hatırlatma.
 
-A-E şemaya dokunmaz. F ve G iki yeni kayıt türü ekler (yalnızca ekleme, bkz. 3.3); bu yüzden Faz 5'teki gibi CloudKit şeması derlemeden **önce** canlıya alınır.
+A-E şemaya dokunmaz. F, G ve O yeni kayıt türü, M ve N görev kaydına yeni alan ekler (yalnızca ekleme, bkz. 3.3); bu yüzden Faz 5'teki gibi CloudKit şeması derlemeden **önce** canlıya alınır.
 
 ## 2. Mevcut durumdan çıkan tespitler
 
@@ -74,7 +80,11 @@ Yeni veri okuma kodu yazılmaz. `FilteredDaysProvider(range:)` zaten `.today`, `
 
 Faz 5'teki kural sürer: canlı iCloud şemasında alan silinmez, yeniden adlandırılmaz. Yeni kayıt türleri ayrı, metin kimlikle bağlanır (`parentUID` deseni).
 
-### 3.4 Spotlight dizini cihazda kalır
+### 3.4 Cihaza özel ayarlar
+
+Face ID kilidi (K), otomatik yedek (L) ve Spotlight (I) anahtarları **cihaza özel**dir, iCloud'a eşitlenmez (Faz 5'teki "Bildirimler bu cihazda" gibi `UserDefaults`'ta durur). Telefonda kilit açıkken iPad'de kapalı olabilir.
+
+### 3.5 Spotlight dizini cihazda kalır
 
 `CoreSpotlight` dizini yalnızca bu cihazın aramasında kullanılır, Apple'a ya da başka bir yere gönderilmez. Görev eklenince/değişince/silinince dizin güncellenir; iCloud'dan gelen değişiklikte de aynı yol çalışır. Ayarlarda "Görevler iPhone aramasında görünsün" anahtarı olur (varsayılan açık); kapatılınca dizin tamamen silinir.
 
@@ -86,9 +96,17 @@ Mevcut modeller değişmez. Yeni kayıt türleri (`schema.ckdb`'ye eklenecek):
 | --- | --- | --- |
 | `TaskTemplate` | `uid`, `name`, `title`, `detail`, `stepsText` (satır satır adımlar), `tagUIDs`, `orgShortName?`, `priority`, `minuteOfDay?`, `order`, `useCount` | Şablon (F) |
 | `OvertimeEntry` | `uid`, `dayISO`, `minutes`, `kindRaw` (`weekday` / `weekend` / `holiday`), `note`, `createdAt` | Fazla mesai kaydı (G) |
+| `TaskAttachment` | `uid`, `parentUID`, `fileName`, `typeRaw` (`image` / `pdf` / `other`), `data` (`.externalStorage`), `thumbnail?`, `ocrText`, `createdAt` | Göreve ek dosya (O) |
+
+`AgendaItem`'a eklenen opsiyonel alanlar (eski kayıtlarda boş):
+
+| Alan | Not |
+| --- | --- |
+| `contactName`, `contactPhone`, `contactEmail` | Kişi (M). Rehber kimliği cihazdan cihaza değiştiği için ad ve numara metin olarak saklanır |
+| `address`, `latitude?`, `longitude?` | Adres (N). Koordinat yalnızca adres arandığında bir kez yazılır |
 
 - İzin türlerine **telafi izni** eklenir (`LeaveType.compensatory`, ham değer `"compensatory"`). Eski sürüm bu değeri tanımazsa yıllık izin sanar; bu yüzden iki cihaz aynı sürüme geçene kadar telafi izni girilmemesi test notuna yazılır.
-- Yedek biçimi **v3** olur: şablonlar ve mesai kayıtları eklenir; v1 ve v2 yedekleri okunmaya devam eder.
+- Yedek biçimi **v3** olur: şablonlar, mesai kayıtları, görev kişi/adres alanları ve ekler eklenir (ekler isteğe bağlı, bkz. 5.12); v1 ve v2 yedekleri okunmaya devam eder.
 - Haftalık gözden geçirme (J) yeni kayıt istemez; gözden geçirme notu o pazarın `DayNote`'una eklenir.
 
 ## 5. Özellik ayrıntıları
@@ -182,7 +200,7 @@ Sık tekrar eden ama tarihi belli olmayan işler için (tekrarlayan görevden fa
 
 ### 5.9 Spotlight ve Siri (I)
 
-- **Spotlight:** Görevler (başlık, not, alt adımlar, kurum, tarih) iPhone aramasında çıkar; dokununca uygulama o görevi açar. Son 1 yıl ve gelecekteki görevler dizinlenir, daha eskisi dizine girmez (arama içi uygulama araması ile bulunabilir). Ayrıntı ve kapatma anahtarı 3.4'te.
+- **Spotlight:** Görevler (başlık, not, alt adımlar, kurum, tarih) iPhone aramasında çıkar; dokununca uygulama o görevi açar. Son 1 yıl ve gelecekteki görevler dizinlenir, daha eskisi dizine girmez (uygulama içi aramayla bulunabilir). Ayrıntı ve kapatma anahtarı 3.5'te.
 - **Yeni Siri komutları** (mevcut üç komutun yanına):
   - "Ajan yarın ne var?" / "Ajan bu hafta ne var?"
   - "Ajan kaç gün iznim kaldı?" (yıllık izin ve telafi izni bakiyesi)
@@ -200,13 +218,68 @@ Sık tekrar eden ama tarihi belli olmayan işler için (tekrarlayan görevden fa
 - İsteğe bağlı kısa not alanı ("Bu hafta neler öğrendim") o pazarın gün notuna eklenir.
 - Uygulama içinden de açılır: Özet ekranında "Haftayı gözden geçir".
 
+### 5.11 Face ID kilidi (K)
+
+- **Ayarlar > Güvenlik > "Face ID ile kilitle"** anahtarı. Varsayılan **kapalı**; açılınca bir kez Face ID sorulur (yanlışlıkla kilitlenmesin diye).
+- **Ne zaman sorar:** Uygulama açılırken ve arka plandan dönünce. Süre seçilebilir: hemen, 1 dk, 5 dk (varsayılan), 15 dk. Kısa geçişlerde (kamera açıp tarama yapmak gibi) sorup durmasın diye.
+- Face ID tanımazsa iPhone şifresine düşer (`LocalAuthentication`, `.deviceOwnerAuthentication`); uygulamaya özel ayrı şifre yok, unutulacak bir şey eklenmez.
+- Kilitliyken uygulama içeriği bulanık bir kapakla gizlenir; uygulama değiştiricide de (`scenePhase` `.inactive`) görünmez.
+- **Kapsamı dışında kalanlar** (Ayarlar'da açıklama satırı olarak yazılır): widget'lar, bildirimler ve Siri cevapları kilitten etkilenmez, çünkü iOS bunları uygulama açılmadan gösterir. İsteyen için ek anahtar: "Bildirimlerde görev adını gizle" ("1 görevin var" gibi genel metin).
+- `Info.plist`'e `NSFaceIDUsageDescription`: "Ajan'ı yalnızca senin açabilmen için."
+
+### 5.12 Otomatik yedek (L)
+
+- **Ayarlar > Yedek > "Otomatik yedek"** anahtarı, varsayılan **açık**. Haftada bir (pazar), uygulama açılışında ya da arka plan görevinde (`BGProcessingTask`) son yedek 7 günden eskiyse alınır.
+- **Nereye:** iCloud Drive'da "Ajan" klasörü (`NSUbiquitousContainers` ile Dosyalar uygulamasında görünür). Mevcut `AjanBackup` (v3) JSON'u; dosya adı `Ajan-2026-12-13.json`.
+- **Son 8 yedek** saklanır, eskisi silinir.
+- Ekler (O) büyük olabileceği için ayrı anahtar: "Ekleri yedeğe kat" (varsayılan kapalı). Kapalıyken yedek yalnızca metin, küçük kalır.
+- Ayarlarda "Son yedek: 13 Aralık, 21:04" satırı ve "Şimdi yedekle" düğmesi. Yedek 14 günden eskiyse (iCloud Drive kapalı vb.) ayarlarda turuncu uyarı.
+- Geri yükleme mevcut akışla: Dosyalar'dan seç.
+- Not: Veri zaten iCloud ile eşitleniyor; bu yedek, yanlışlıkla toplu silme ya da eşitleme sorununa karşı **zaman makinesi**.
+
+### 5.13 Görevde kişi (M)
+
+- Görev ayrıntısında "Kişi ekle": rehberden seçici (`CNContactPickerViewController`). Seçici sistem penceresi olduğu için **rehber izni istemez**.
+- Seçilen kişinin adı ve seçilen numarası/e-postası göreve yazılır.
+- Görev ayrıntısında ve gün listesinde satırda küçük düğmeler: **Ara**, **Mesaj**, **WhatsApp** (`whatsapp://send?phone=`; WhatsApp yüklü değilse gizlenir), **E-posta**.
+- Hızlı girişte `@` ile kişi: `@Ahmet yarın ara` rehberde Ahmet'i arar, birden çok eşleşme varsa sorar (bu yol rehber izni ister; izin verilmezse `@` yalnızca metin olarak kalır).
+- Şablona (F) kişi de kaydedilebilir ("Bakım ziyareti" hep aynı sorumluya).
+
+### 5.14 Görevde adres (N)
+
+- Görev ayrıntısında "Adres ekle": yazarken öneri (`MKLocalSearchCompleter`), ya da Haritalar'dan paylaşılan konum.
+- Tek dokunuşla **Yol tarifi** (Apple Haritalar; Google Haritalar/Yandex yüklüyse seçenek olarak).
+- **Konum izni istenmez**, konum takibi yoktur, pil tüketmez. Uygulama yalnızca adresi saklar; yol tarifini Haritalar uygulaması yapar.
+- Aynı gün adresli birden çok görev varsa gün ekranında "Rotayı aç" (sıradaki adresler Haritalar'da).
+- Kuruma varsayılan adres tanımlanabilir (`OrgEntry`'ye opsiyonel `address` alanı, yalnızca ekleme). Kurumlu görevde adres boşsa kurumun adresi önerilir.
+
+### 5.15 Göreve dosya ekleme (O)
+
+- Görev ayrıntısında "Ek": **Fotoğraf çek**, **Fotoğraflardan seç**, **Belge tara** (mevcut tarama altyapısı, `Scanning.swift`), **Dosyalardan seç** (PDF vb.).
+- Ekler görev ayrıntısında küçük resimlerle listelenir, dokununca Quick Look ile açılır, paylaşılabilir.
+- Taranan belgelerin ve fotoğrafların metni (OCR) mevcut yöntemle çıkarılır ve **aramaya** (uygulama içi ve Spotlight) dahil edilir.
+- Boyut: fotoğraflar 2048 px'e küçültülür ve HEIC/JPEG sıkıştırılır; tek ek en fazla 20 MB. iCloud kotası için Ayarlar'da "Eklerin kapladığı alan: 84 MB" satırı.
+- Görev silinince ekleri de silinir (`parentUID` ile).
+- Mevcut gün taraması (`PageScan`) olduğu gibi kalır; istenirse gün taraması bir göreve taşınabilir ("Bu sayfayı göreve ekle").
+
+### 5.16 Yıllık izin planı (P)
+
+- İzin ekranında "Yıl planı" düğmesi; yeni ekran `YearPlanScreen`.
+- 12 küçük ay tek ekranda (iPhone'da 3x4, kaydırmalı). Renkler mevcut düzende: tatil kırmızı, yarım gün pembe, hafta sonu turkuaz, izinli günler yeşil, çalışılan hafta sonu turuncu.
+- **Köprü fırsatları** (`BridgeAdvisor`, Faz 5) yıl üzerinde sarı çerçeveyle gösterilir; dokununca "2 gün izinle 5 gün tatil" ve "İzin olarak ekle".
+- **Taslak izin:** Planlanan ama henüz kesinleşmemiş izinler kesik çizgiyle; bakiye hesabında ayrı satır ("Planlanan: 6 gün, kalan olur: 9 gün"). Taslak, `LeaveEntry`'ye opsiyonel `isDraft` alanı olarak eklenir (yalnızca ekleme).
+- Üstte özet: yıllık hak, kullanılan, planlanan, kalan; yenileme tarihi (5 Mart kuralı).
+- Yıl değiştirilebilir (gelecek yılı planlamak için); resmi tatil verisi o yıl için yoksa uyarı.
+- PDF: yıl planı tek sayfa, amire izin planı vermek için.
+
 ## 6. Ekran ve ayar değişiklikleri
 
 - Tüm ekranlar ve düzenleyiciler: `.ajanKeyboard()` (görünür tek fark klavyenin üstündeki "Bitti").
 - Widget seçenekleri widget'ın kendi düzenleme ekranında (uzun bas > Widget'ı Düzenle).
-- Ayarlar'a yeni bölümler: **Şablonlar** (liste, düzenle, sırala), **Mesai** (izin karşılığı kuralları), **Haftalık gözden geçirme** (gün, saat, aç/kapat), **Spotlight** (aç/kapat).
+- Ayarlar'a yeni bölümler: **Şablonlar** (liste, düzenle, sırala), **Mesai** (izin karşılığı kuralları), **Haftalık gözden geçirme** (gün, saat, aç/kapat), **Spotlight** (aç/kapat), **Güvenlik** (Face ID kilidi aç/kapat, kilit süresi, bildirimlerde görev adını gizle), **Yedek** (otomatik yedek aç/kapat, ekleri yedeğe kat, son yedek, şimdi yedekle).
 - Gün ekranı: "+" menüsünde "Şablondan ekle"; gün notunun yanında "Mesai" satırı.
-- İzin ekranı: "Mesai" kartı ve telafi izni türü.
+- Görev ayrıntısı: Kişi, Adres ve Ekler bölümleri; satırda Ara/Mesaj/WhatsApp ve Yol tarifi düğmeleri.
+- İzin ekranı: "Mesai" kartı, telafi izni türü ve "Yıl planı".
 - Özet ekranı: kurum satırına dokunma, Özel aralık, "Kurum raporu (PDF)", "Haftayı gözden geçir".
 
 ## 7. Widget özeti (Faz 6 sonrası)
@@ -232,14 +305,18 @@ Sık tekrar eden ama tarihi belli olmayan işler için (tekrarlayan görevden fa
 7. CI'a iPad simülatör ekran görüntüsü işi.
 8. Görüntülere göre gerekirse iPad düzeltmeleri ve ekstra büyük aylık widget.
 9. AjandaCore: `QuickEntryParser` şablon sözdizimi, `OvertimeLedger`, kurum raporu toplama; testleriyle.
-10. `TaskTemplate`, `OvertimeEntry` modelleri, `LeaveType.compensatory`; **CloudKit şemasını canlıya al** (Faz 5'teki iş akışı).
+10. `TaskTemplate`, `OvertimeEntry`, `TaskAttachment` modelleri, `AgendaItem` kişi/adres alanları, `OrgEntry.address`, `LeaveEntry.isDraft`, `LeaveType.compensatory`; **CloudKit şemasını canlıya al** (Faz 5'teki iş akışı).
 11. Şablonlar (F): ayarlar, "Şablon olarak kaydet", `/` girişi, Siri.
 12. Mesai (G): gün ekranı satırı, izin kartı, telafi izni, aylık PDF.
 13. Kurum raporu (H): özet ekranı genişletme ve PDF.
 14. Haftalık gözden geçirme (J): ekran, bildirim, akşam kapanışıyla birleşme.
 15. Spotlight ve yeni Siri komutları (I).
-16. Yedek v3.
-17. Sürüm 0.6.0, tek TestFlight derlemesi.
+16. Face ID kilidi (K): ayar anahtarı, kapak, kilit süresi.
+17. Görevde kişi ve adres (M, N).
+18. Göreve dosya ekleme (O), OCR'ın aramaya katılması.
+19. Yıllık izin planı (P).
+20. Yedek v3 ve otomatik yedek (L), iCloud Drive klasörü.
+21. Sürüm 0.6.0, tek TestFlight derlemesi.
 
 ## 9. Test planı
 
@@ -264,7 +341,15 @@ Saf mantık AjandaCore'da Linux CI'da (`core-tests.yml`) test edilir: şablon s�
 - [ ] Görev iPhone aramasında çıkıyor, dokununca açılıyor; görev silinince aramadan da kalkıyor; anahtar kapatılınca dizin boşalıyor.
 - [ ] "Ajan yarın ne var?" ve "kaç gün iznim kaldı?" doğru cevap veriyor.
 - [ ] Pazar akşamı tek bildirim geliyor (akşam kapanışı ayrıca gelmiyor); gözden geçirmede taşıma eski günde iz bırakıyor.
-- [ ] v2 yedek yeni sürüme yükleniyor; v3 yedek şablon ve mesai kayıtlarını taşıyor.
+- [ ] Face ID varsayılan kapalı; Ayarlar'dan açınca uygulama açılışta ve seçilen süreden sonra Face ID istiyor; kapatınca istemiyor.
+- [ ] Face ID başarısızsa iPhone şifresiyle açılıyor; uygulama değiştiricide içerik görünmüyor.
+- [ ] Otomatik yedek iCloud Drive > Ajan klasöründe görünüyor, 8'den fazla birikmiyor; "Şimdi yedekle" çalışıyor.
+- [ ] Rehberden kişi seçmek izin istemiyor; Ara/Mesaj/WhatsApp doğru numarayı açıyor.
+- [ ] Adresli görevde "Yol tarifi" Haritalar'ı açıyor; uygulama hiçbir zaman konum izni istemiyor.
+- [ ] Göreve fotoğraf, taranan belge ve PDF eklenebiliyor; taranan metin aramada bulunuyor; görev silinince ekler siliniyor.
+- [ ] Ek iPad/diğer cihaza iCloud ile geliyor.
+- [ ] Yıl planında tatiller, izinler ve köprüler doğru; taslak izin bakiyede ayrı görünüyor.
+- [ ] v2 yedek yeni sürüme yükleniyor; v3 yedek şablon, mesai, kişi, adres ve (seçiliyse) ekleri taşıyor.
 - [ ] Faz 5 verisi ve iCloud eşitlemesi güncelleme sonrası kayıpsız.
 
 ## 10. Riskler ve önlemler
@@ -280,6 +365,10 @@ Saf mantık AjandaCore'da Linux CI'da (`core-tests.yml`) test edilir: şablon s�
 | Eski sürüm telafi iznini tanımaz | Yalnızca ekleme; iki cihaz da 0.6.0'a geçmeden telafi izni girilmez (test notu) |
 | Mesai/izin karşılığı kuralı kuruma göre değişir | Kural ayarlanabilir, varsayılanlar 11. bölümde |
 | Spotlight'ta iş bilgileri görünür | Dizin yalnızca cihazda; ayarlardan kapatılabilir |
+| Face ID açıkken widget/bildirimde görev adı görünür | Ayarlarda açıklama + "bildirimlerde görev adını gizle" anahtarı |
+| Ekler iCloud kotasını doldurur | Sıkıştırma, 20 MB sınırı, kaplanan alan göstergesi; ekler yedeğe varsayılan katılmaz |
+| iCloud Drive kapalıysa otomatik yedek sessizce başarısız olur | Ayarlarda son yedek tarihi ve 14 gün uyarısı |
+| Rehber kimliği cihazlar arası değişir | Kişi metin olarak (ad + numara) saklanır |
 | Tek toplu derleme | Her adım dalda CI'dan derlenir; istenirse ara dahili TestFlight derlemesi |
 
 ## 11. Karar bekleyen konular
@@ -296,6 +385,9 @@ Plan aşağıdaki varsayılanlarla ilerler; Selim farklı isterse kolayca deği�
 8. Haftalık gözden geçirme **Pazar 20:00**, varsayılan açık.
 9. Spotlight varsayılan **açık**.
 10. Örnek şablonlar: **Arıza ziyareti, Toplantı hazırlığı, Rapor teslimi**.
+11. Face ID kilidi varsayılan **kapalı**, açıkken kilit süresi **5 dk**.
+12. Otomatik yedek varsayılan **açık**, haftada bir, **son 8** yedek; ekler varsayılan yedeğe **katılmaz**.
+13. Tek ek en fazla **20 MB**.
 
 ## 12. Sonraki fazlara bırakılanlar
 
