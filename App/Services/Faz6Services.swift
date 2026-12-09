@@ -272,8 +272,8 @@ enum ReportPDF {
         var footer: [String]? = nil
     }
 
-    static let pageSize = CGSize(width: 595, height: 842)
-    static let margin: CGFloat = 36
+    nonisolated static let pageSize = CGSize(width: 595, height: 842)
+    nonisolated static let margin: CGFloat = 36
 
     static func make(fileName: String, title: String, subtitle: String, summary: [String] = [],
                      tables: [Table], images: [UIImage] = []) throws -> URL {
