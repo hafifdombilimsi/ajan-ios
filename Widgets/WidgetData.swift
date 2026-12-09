@@ -23,6 +23,10 @@ struct DaySnapshot: Hashable {
     var events: [WidgetEvent] = []
     /// Uygulanan filtrenin adı (etiket ya da odak)
     var filterName: String?
+    /// İzinli gün (taslaklar hariç)
+    var isLeave = false
+    /// Doğum günü, fatura, araç kayıtları
+    var personal: [String] = []
     var open: Int { items.filter { !$0.done }.count }
     var total: Int { items.count }
 }
@@ -53,6 +57,13 @@ enum WidgetData {
         let subs = ((try? context.fetch(FetchDescriptor<SubTask>())) ?? []).filter { uids.contains($0.parentUID) }
         let progress = Dictionary(grouping: subs, by: \.parentUID).mapValues { "\($0.filter(\.done).count)/\($0.count)" }
         let events = Dictionary(grouping: WidgetEvent.load(), by: \.dayISO)
+        let leaves = ((try? context.fetch(FetchDescriptor<LeaveEntry>())) ?? []).filter { !$0.isDraft }
+        var personal: [String: [String]] = [:]
+        if Prefs.personalStrip, let first = days.min(), let last = days.max() {
+            for e in PersonalAgenda.events(from: first, through: last, context: context, calendar: cal) where !e.autoPay {
+                personal[e.day.iso, default: []].append(e.title)
+            }
+        }
         return days.map { day in
             let list = items
                 .filter { $0.dayISO == day.iso && $0.status != .moved && $0.status != .cancelled }
@@ -69,7 +80,9 @@ enum WidgetData {
                                   orgColor: $0.orgShortName.flatMap { colors[$0] }, priority: $0.priority,
                                   progress: progress[$0.uid], hasReminder: !$0.reminderOffsets.isEmpty) }
             return DaySnapshot(day: day, type: cal.dayType(of: day), items: list, events: events[day.iso] ?? [],
-                               filterName: filter?.name)
+                               filterName: filter?.name,
+                               isLeave: leaves.contains { $0.start <= day && $0.end >= day },
+                               personal: personal[day.iso] ?? [])
         }
     }
 
@@ -83,6 +96,15 @@ enum WidgetData {
 
     static func leaveSummary() -> LeaveSummary {
         LeaveData.summary(context: ModelContext(AjanStore.shared))
+    }
+
+    /// Önümüzdeki 30 günün kişisel kayıtları (yaklaşan widget'ı için).
+    static func personalUpcoming(limit: Int) -> [PersonalEvent] {
+        guard Prefs.personalStrip else { return [] }
+        let context = ModelContext(AjanStore.shared)
+        let today = CivilDate.today()
+        return Array(PersonalAgenda.events(from: today, through: today.adding(days: 30), context: context,
+                                           calendar: calendar(context: context)).filter { !$0.autoPay }.prefix(limit))
     }
 
     static func upcoming(limit: Int) -> [Holiday] {

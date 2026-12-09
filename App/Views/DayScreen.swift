@@ -47,6 +47,14 @@ struct DayPage: View {
     @Query(sort: [SortDescriptor(\Habit.order)]) private var habits: [Habit]
     @Query private var habitChecks: [HabitCheck]
     @Query private var scans: [PageScan]
+    @Query private var overtime: [OvertimeEntry]
+    @Query(sort: [SortDescriptor(\TaskTemplate.useCount, order: .reverse), SortDescriptor(\TaskTemplate.order)])
+    private var templates: [TaskTemplate]
+    @Query private var personalDates: [PersonalDate]
+    @Query private var bills: [Bill]
+    @Query private var billPayments: [BillPayment]
+    @Query private var vehicleDates: [VehicleDate]
+    @AppStorage(SettingsKey.personalStrip, store: AppGroup.defaults) private var personalStrip = true
     @AppStorage(SettingsKey.calendarEnabled, store: AppGroup.defaults) private var calendarEnabled = false
     @AppStorage(SettingsKey.waterGoal, store: AppGroup.defaults) private var waterGoal = 7
     @AppStorage(SettingsKey.tagFilter, store: AppGroup.defaults) private var tagFilter = ""
@@ -63,6 +71,11 @@ struct DayPage: View {
     @State private var showMissed = false
     @State private var focusOverride = false
     @State private var needsPermission = false
+    @State private var editingOvertime: OvertimeEntry?
+    @State private var addingOvertime = false
+    @State private var pickingTemplate = false
+    @State private var addingExpense = false
+    @State private var workLogFor: AgendaItem?
     @FocusState private var entryFocused: Bool
     private let calendarStore = CalendarStore.shared
 
@@ -73,6 +86,7 @@ struct DayPage: View {
         _notes = Query(filter: #Predicate<DayNote> { $0.dayISO == iso })
         _habitChecks = Query(filter: #Predicate<HabitCheck> { $0.dayISO == iso })
         _scans = Query(filter: #Predicate<PageScan> { $0.dayISO == iso }, sort: [SortDescriptor(\.createdAt)])
+        _overtime = Query(filter: #Predicate<OvertimeEntry> { $0.dayISO == iso }, sort: [SortDescriptor(\.createdAt)])
     }
 
     private var calendar: WorkCalendar { makeWorkCalendar(disabledCategories: disabledCategories, workedWeekends: worked) }
@@ -132,11 +146,27 @@ struct DayPage: View {
             .sorted { $0.minute < $1.minute }
         let prog = progress
         let tagMap = Dictionary(tags.map { ($0.uid, $0) }, uniquingKeysWith: { a, _ in a })
+        let cal = calendar
+        let _ = (personalDates.count, bills.count, billPayments.count, vehicleDates.count)
+        let personal = personalStrip ? PersonalAgenda.events(from: day, through: day, context: context, calendar: cal) : []
+        let workedToday = worked.contains { $0.dayISO == day.iso }
         List {
             Section {
-                DayHeader(day: day, calendar: calendar, openCount: openCount, total: items.count)
-                if calendar.isWeekend(day) {
+                DayHeader(day: day, calendar: cal, openCount: openCount, total: items.count)
+                if cal.isWeekend(day) {
                     Toggle("Bu gün çalıştım", isOn: workedBinding)
+                }
+            }
+
+            if !personal.isEmpty {
+                Section {
+                    ForEach(personal) { PersonalEventRow(event: $0) }
+                }
+            }
+
+            if !overtime.isEmpty || workedToday || (!cal.isWorkday(day) && !cal.holidays.holidays(on: day).filter { $0.kind != .observance }.isEmpty) {
+                Section("Mesai") {
+                    OvertimeDaySection(day: day, entries: overtime, editing: $editingOvertime, adding: $addingOvertime)
                 }
             }
 
@@ -182,9 +212,8 @@ struct DayPage: View {
                         switch slot {
                         case .item(let item):
                             ItemRow(item: item, orgs: orgs, tags: tagMap, progress: prog[item.uid],
-                                    conflict: item.minuteOfDay.flatMap { calendarStore.conflict(minute: $0, on: day, events: timedEvents) }?.title) {
-                                openItem = item
-                            }
+                                    conflict: item.minuteOfDay.flatMap { calendarStore.conflict(minute: $0, on: day, events: timedEvents) }?.title,
+                                    onOpen: { openItem = item }, onCompleted: suggestWorkLog)
                         case .event(let e, _):
                             EventRow(event: e) { convert($0) }
                         }
@@ -198,7 +227,8 @@ struct DayPage: View {
                         .foregroundStyle(.secondary)
                 }
                 ForEach(untimed) { item in
-                    ItemRow(item: item, orgs: orgs, tags: tagMap, progress: prog[item.uid]) { openItem = item }
+                    ItemRow(item: item, orgs: orgs, tags: tagMap, progress: prog[item.uid],
+                            onOpen: { openItem = item }, onCompleted: suggestWorkLog)
                 }
                 .onMove(perform: move)
             }
@@ -237,6 +267,7 @@ struct DayPage: View {
             }
         }
         .listStyle(.insetGrouped)
+        .keyboardDone()
         .safeAreaInset(edge: .bottom) { quickEntryBar }
         .onAppear {
             noteText = notes.first?.text ?? ""
@@ -267,6 +298,37 @@ struct DayPage: View {
             ScanReviewSheet(scan: scan, day: day, orgs: orgs, nextOrder: (items.map(\.order).max() ?? 0) + 1)
         }
         .sheet(item: $openItem) { TaskDetailSheet(item: $0) }
+        .sheet(item: $editingOvertime) { OvertimeEditor(day: day, entry: $0) }
+        .sheet(isPresented: $addingOvertime) { OvertimeEditor(day: day, entry: nil) }
+        .sheet(isPresented: $pickingTemplate) {
+            TemplatePickerSheet(day: day) { item in
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(400))
+                    openItem = item
+                }
+            }
+        }
+        .sheet(isPresented: $addingExpense) { ExpenseEditor(expense: nil, preset: ExpensePreset(day: day)) }
+        .sheet(item: $workLogFor) { WorkLogSheet(item: $0, log: nil) }
+    }
+
+    /// Görev bitince iş kaydı öner (ayara göre).
+    private func suggestWorkLog(_ item: AgendaItem) {
+        switch Prefs.workLogPrompt {
+        case .never: return
+        case .orgOnly: guard item.orgShortName != nil else { return }
+        case .always: break
+        }
+        let uid = item.uid
+        let has = ((try? context.fetchCount(FetchDescriptor<WorkLog>(predicate: #Predicate { $0.itemUID == uid }))) ?? 0) > 0
+        if !has { workLogFor = item }
+    }
+
+    /// "/arıza EGM yarın" → eşleşen şablon
+    private var templateMatch: (TaskTemplate, String)? {
+        guard let parts = TemplateEntry.split(entry),
+              let i = TemplateEntry.match(parts.name, names: templates.map(\.name)) else { return nil }
+        return (templates[i], parts.rest)
     }
 
     // MARK: Hızlı giriş
@@ -275,12 +337,21 @@ struct DayPage: View {
 
     private var quickEntryBar: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if entryFocused, let p = parsed.first, ParsePreview.hasInfo(p, defaultDay: day) {
+            if entryFocused, entry.hasPrefix("/") {
+                templateHint.padding(.horizontal, 16)
+            } else if entryFocused, let p = parsed.first, ParsePreview.hasInfo(p, defaultDay: day) {
                 ParsePreview(task: p, count: parsed.count, defaultDay: day, tags: tags)
                     .padding(.horizontal, 16)
             }
             HStack(spacing: 8) {
-                TextField("Görev ekle  ·  yarın 9:00 toplantı !! #iş", text: $entry, axis: .vertical)
+                Menu {
+                    Button("Şablondan ekle", systemImage: "doc.on.doc") { pickingTemplate = true }
+                    Button("Mesai ekle", systemImage: "clock.badge.checkmark") { addingOvertime = true }
+                    Button("Masraf ekle", systemImage: "turkishlirasign.circle") { addingExpense = true }
+                } label: {
+                    Image(systemName: "plus.circle").font(.title3)
+                }
+                TextField("Görev ekle  ·  yarın 9:00 toplantı !! #iş  ·  /şablon", text: $entry, axis: .vertical)
                     .lineLimit(1...4)
                     .focused($entryFocused)
                     .submitLabel(.done)
@@ -298,7 +369,37 @@ struct DayPage: View {
         .padding(.bottom, 6)
     }
 
+    @ViewBuilder
+    private var templateHint: some View {
+        if case let (t, rest)? = templateMatch {
+            Label("Şablon: \(t.name)" + (rest.isEmpty ? "" : " · \(rest)") + (t.steps.isEmpty ? "" : " · \(t.steps.count) adım"),
+                  systemImage: "doc.on.doc")
+                .font(.caption).padding(8).glassEffect(.regular, in: .rect(cornerRadius: 12))
+        } else if !templates.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(templates.prefix(8)) { t in
+                        Button(t.name) { entry = "/" + (t.name.split(separator: " ").first.map(String.init) ?? t.name) + " " }
+                            .font(.caption).buttonStyle(.bordered)
+                    }
+                }
+            }
+        }
+    }
+
     private func addEntries() {
+        if case let (t, rest)? = templateMatch {
+            if let item = AgendaOps.create(template: t, rest: rest, defaultDay: day, context: context,
+                                           startOrder: (items.map(\.order).max() ?? 0) + 1) {
+                if item.minuteOfDay != nil { calendarStore.sync(item) }
+                entry = ""
+                try? context.save()
+                AppGroup.reloadWidgets()
+                NotificationScheduler.scheduleRebuild()
+                if item.day != day { nav.toast = "\(item.title) → \(item.day.shortTurkish)" }
+            }
+            return
+        }
         let list = parsed
         guard !list.isEmpty else { return }
         let created = AgendaOps.create(list, defaultDay: day, context: context,
@@ -393,6 +494,7 @@ struct DayPage: View {
         } set: { on in
             if on {
                 context.insert(WorkedWeekend(day: day))
+                if overtime.isEmpty { addingOvertime = true }
             } else {
                 for w in worked where w.dayISO == day.iso { context.delete(w) }
             }
@@ -437,6 +539,7 @@ struct ItemRow: View {
     var progress: (Int, Int)?
     var conflict: String?
     var onOpen: (() -> Void)?
+    var onCompleted: ((AgendaItem) -> Void)? = nil
     @Environment(\.modelContext) private var context
 
     private var org: OrgEntry? { orgs.first { $0.shortName == item.orgShortName } }
@@ -447,6 +550,7 @@ struct ItemRow: View {
                 withAnimation(.snappy) { AgendaOps.toggle(item) }
                 AppGroup.reloadWidgets()
                 NotificationScheduler.scheduleRebuild()
+                if item.status == .done { onCompleted?(item) }
             } label: {
                 Image(systemName: icon)
                     .font(.title3)
@@ -521,6 +625,8 @@ struct ItemRow: View {
                 Label("\(item.offsets.count)", systemImage: "bell.fill").labelStyle(.titleAndIcon)
             }
             if item.seriesUID != nil { Image(systemName: "repeat") }
+            if !item.contactName.isEmpty || !item.contactPhone.isEmpty { Image(systemName: "person.crop.circle") }
+            if !item.address.isEmpty { Image(systemName: "mappin.and.ellipse") }
             if let p = progress, p.1 > 0 { Text("\(p.0)/\(p.1)").monospacedDigit() }
             if let from = item.movedFromISO, let d = CivilDate(iso: from) {
                 Label("\(d.day) \(d.monthName)'dan", systemImage: "arrow.turn.down.right")

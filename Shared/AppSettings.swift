@@ -43,6 +43,43 @@ enum SettingsKey {
     static let leaveBridgeReminder = "leave.bridgeReminder"
     static let askedNotificationPermission = "notify.asked"
     static let recentSearches = "search.recent"
+
+    // Faz 6
+    static let didSeedTemplates = "seed.templates"
+    static let overtimeHoursPerDay = "overtime.hoursPerDay"
+    static let overtimeConvertWeekday = "overtime.convertWeekday"
+    static let weeklyReviewEnabled = "weekly.enabled"
+    static let weeklyReviewWeekday = "weekly.weekday"
+    static let weeklyReviewMinute = "weekly.minute"
+    static let spotlightEnabled = "spotlight.enabled"
+    static let lockEnabled = "lock.enabled"
+    static let lockGraceMinutes = "lock.grace"
+    static let hideNotificationTitles = "notify.hideTitles"
+    static let autoBackupEnabled = "backup.auto"
+    static let autoBackupAttachments = "backup.attachments"
+    static let lastAutoBackup = "backup.last"
+
+    // Faz 7
+    static let profileName = "profile.name"
+    static let profileTitle = "profile.title"
+    static let workLogPrompt = "worklog.prompt"
+    static let perDiemDaily = "expense.perDiemDaily"
+    static let personalStrip = "personal.strip"
+    static let personalReminderMinute = "personal.minute"
+    static let activityReportNotice = "worklog.monthlyNotice"
+    static let widgetShowAmounts = "widget.amounts"
+}
+
+enum WorkLogPrompt: String, CaseIterable, Identifiable {
+    case always, orgOnly, never
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .always: "Her zaman sor"
+        case .orgOnly: "Yalnızca kurumlu görevlerde"
+        case .never: "Hiç sorma"
+        }
+    }
 }
 
 enum CarryMode: String, CaseIterable, Identifiable {
@@ -84,6 +121,29 @@ enum Prefs {
     static var orgAutoTag: Bool { bool(SettingsKey.orgAutoTag, true) }
     static var leaveRenewalReminder: Bool { bool(SettingsKey.leaveRenewalReminder, true) }
     static var leaveBridgeReminder: Bool { bool(SettingsKey.leaveBridgeReminder, true) }
+
+    // Faz 6-7
+    static var overtimeRules: OvertimeRules {
+        OvertimeRules(hoursPerDay: d.object(forKey: SettingsKey.overtimeHoursPerDay) as? Double ?? 8,
+                      convertWeekdayHours: bool(SettingsKey.overtimeConvertWeekday, false))
+    }
+    static var weeklyReviewEnabled: Bool { bool(SettingsKey.weeklyReviewEnabled, true) }
+    /// Calendar.weekday numarası (1 = Pazar)
+    static var weeklyReviewWeekday: Int { int(SettingsKey.weeklyReviewWeekday, 1) }
+    static var weeklyReviewMinute: Int { int(SettingsKey.weeklyReviewMinute, 20 * 60) }
+    static var spotlightEnabled: Bool { bool(SettingsKey.spotlightEnabled, true) }
+    static var lockEnabled: Bool { bool(SettingsKey.lockEnabled, false) }
+    static var lockGraceMinutes: Int { int(SettingsKey.lockGraceMinutes, 5) }
+    static var hideNotificationTitles: Bool { bool(SettingsKey.hideNotificationTitles, false) }
+    static var autoBackupEnabled: Bool { bool(SettingsKey.autoBackupEnabled, true) }
+    static var autoBackupAttachments: Bool { bool(SettingsKey.autoBackupAttachments, false) }
+    static var workLogPrompt: WorkLogPrompt { WorkLogPrompt(rawValue: d.string(forKey: SettingsKey.workLogPrompt) ?? "") ?? .orgOnly }
+    /// Günlük harcırah (kuruş)
+    static var perDiemDaily: Int { int(SettingsKey.perDiemDaily, 0) }
+    static var personalStrip: Bool { bool(SettingsKey.personalStrip, true) }
+    static var personalReminderMinute: Int { int(SettingsKey.personalReminderMinute, 9 * 60) }
+    static var activityReportNotice: Bool { bool(SettingsKey.activityReportNotice, true) }
+    static var widgetShowAmounts: Bool { bool(SettingsKey.widgetShowAmounts, true) }
 
     /// Aktif odak filtresi: gösterilecek etiketler (nil = filtre yok)
     static var focusFilter: TagFilter? {

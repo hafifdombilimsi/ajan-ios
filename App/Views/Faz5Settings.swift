@@ -21,6 +21,12 @@ struct NotificationSettingsView: View {
     @AppStorage(SettingsKey.carrySkipNonWorkdays, store: AppGroup.defaults) private var skipNonWorkdays = true
     @AppStorage(SettingsKey.leaveRenewalReminder, store: AppGroup.defaults) private var renewal = true
     @AppStorage(SettingsKey.leaveBridgeReminder, store: AppGroup.defaults) private var bridge = true
+    @AppStorage(SettingsKey.weeklyReviewEnabled, store: AppGroup.defaults) private var weeklyEnabled = true
+    @AppStorage(SettingsKey.weeklyReviewWeekday, store: AppGroup.defaults) private var weeklyWeekday = 1
+    @AppStorage(SettingsKey.weeklyReviewMinute, store: AppGroup.defaults) private var weeklyMinute = 1200
+    @AppStorage(SettingsKey.personalReminderMinute, store: AppGroup.defaults) private var personalMinute = 540
+    @AppStorage(SettingsKey.activityReportNotice, store: AppGroup.defaults) private var reportNotice = true
+    @AppStorage(SettingsKey.hideNotificationTitles, store: AppGroup.defaults) private var hideTitles = false
     @State private var status: UNAuthorizationStatus = .notDetermined
     @State private var pendingCount = 0
 
@@ -78,6 +84,26 @@ struct NotificationSettingsView: View {
                 Text("Gün ritmi")
             } footer: {
                 Text("Sabah: günün işleri, ilk toplantı, dünden kalanlar. Akşam: biten/açık işler ve yarının ilki; açıkları tek dokunuşla yarına taşırsın. Resmi tatilde sabah özeti yalnızca tatil mesajıdır.")
+            }
+
+            Section {
+                Toggle("Haftalık değerlendirme", isOn: $weeklyEnabled)
+                if weeklyEnabled {
+                    Picker("Gün", selection: $weeklyWeekday) {
+                        Text("Cuma").tag(6)
+                        Text("Cumartesi").tag(7)
+                        Text("Pazar").tag(1)
+                        Text("Pazartesi").tag(2)
+                    }
+                    DatePicker("Saat", selection: minuteBinding($weeklyMinute), displayedComponents: .hourAndMinute)
+                }
+                DatePicker("Kişisel hatırlatma saati", selection: minuteBinding($personalMinute), displayedComponents: .hourAndMinute)
+                Toggle("Ay sonu faaliyet raporu hatırlatması", isOn: $reportNotice)
+                Toggle("Kilit ekranında görev adlarını gizle", isOn: $hideTitles)
+            } header: {
+                Text("Hafta ve kişisel")
+            } footer: {
+                Text("Haftalık değerlendirme o günün akşam kapanışının yerine gelir. Doğum günü, fatura ve araç hatırlatmaları kişisel saatte gelir.")
             }
 
             Section {

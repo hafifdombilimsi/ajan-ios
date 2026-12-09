@@ -9,6 +9,8 @@ struct SearchScreen: View {
     @Query private var notes: [DayNote]
     @Query private var subtasks: [SubTask]
     @Query private var scans: [PageScan]
+    @Query private var attachments: [TaskAttachment]
+    @Query private var workLogs: [WorkLog]
     @Query(sort: [SortDescriptor(\TagEntry.order)]) private var tags: [TagEntry]
     @Query private var orgs: [OrgEntry]
     @AppStorage(SettingsKey.recentSearches, store: AppGroup.defaults) private var recentRaw = ""
@@ -74,7 +76,8 @@ struct SearchScreen: View {
         let match: (String) -> Bool = { q.isEmpty ? true : SearchText.matches(q, in: $0) }
         var out: [Hit] = []
         let byUID = Dictionary(items.map { ($0.uid, $0) }, uniquingKeysWith: { a, _ in a })
-        for i in items where itemPasses(i) && (match(i.title) || match(i.detail) || (i.orgShortName.map(match) ?? false)) {
+        for i in items where itemPasses(i) && (match(i.title) || match(i.detail) || (i.orgShortName.map(match) ?? false)
+                                                   || (!q.isEmpty && (match(i.contactName) || match(i.address)))) {
             out.append(Hit(id: "i" + i.uid, day: i.day, kind: .item(i), title: i.title,
                            detail: i.detail.isEmpty ? nil : SearchText.snippet(q, in: i.detail)))
         }
@@ -82,6 +85,16 @@ struct SearchScreen: View {
             for s in subtasks where match(s.title) {
                 guard let parent = byUID[s.parentUID], itemPasses(parent) else { continue }
                 out.append(Hit(id: "s" + s.uid, day: parent.day, kind: .subtask(parent), title: s.title, detail: "Adım · \(parent.title)"))
+            }
+            for a in attachments where a.parentKindRaw == "item" && (match(a.ocrText) || match(a.fileName)) {
+                guard let parent = byUID[a.parentUID], itemPasses(parent) else { continue }
+                out.append(Hit(id: "a" + a.uid, day: parent.day, kind: .subtask(parent), title: a.fileName,
+                               detail: "Ek · \(parent.title)" + (a.ocrText.isEmpty ? "" : " · " + SearchText.snippet(q, in: a.ocrText))))
+            }
+            for l in workLogs where match(l.summary) || match(l.materials) {
+                guard let parent = byUID[l.itemUID], itemPasses(parent) else { continue }
+                out.append(Hit(id: "w" + l.uid, day: l.day, kind: .subtask(parent), title: l.summary.isEmpty ? l.materials : l.summary,
+                               detail: "İş kaydı · \(parent.title)"))
             }
             if tagUID.isEmpty && org.isEmpty && status == .all {
                 for n in notes where match(n.text) {
@@ -120,7 +133,7 @@ struct SearchScreen: View {
                 }
             }
             .navigationTitle("Ara")
-            .searchable(text: $query, prompt: "Görev, not, taranan sayfa…")
+            .searchable(text: $query, prompt: "Görev, not, kişi, ek, taranan sayfa…")
             .onSubmit(of: .search) { remember(query) }
             .sheet(item: $openItem) { TaskDetailSheet(item: $0) }
         }

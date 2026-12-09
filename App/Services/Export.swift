@@ -164,6 +164,13 @@ struct AjanBackup: Codable {
         var seriesUID: String?
         var completedAt: Date?
         var carriedCount: Int?
+        // v4
+        var contactName: String?
+        var contactPhone: String?
+        var contactEmail: String?
+        var address: String?
+        var latitude: Double?
+        var longitude: Double?
     }
     struct TagDTO: Codable { var uid, name, colorHex, symbol: String; var order: Int }
     struct SubDTO: Codable { var uid, parentUID, title: String; var done: Bool; var order: Int }
@@ -176,13 +183,14 @@ struct AjanBackup: Codable {
         var isActive: Bool
     }
     struct Note: Codable { var dayISO, text: String; var water: Int }
-    struct Leave: Codable { var startISO, endISO, typeRaw, note: String }
-    struct Org: Codable { var name, shortName, colorHex: String }
+    struct Leave: Codable { var startISO, endISO, typeRaw, note: String; var isDraft: Bool? = nil }
+    struct Org: Codable { var name, shortName, colorHex: String; var address: String? = nil }
     struct HabitDTO: Codable { var uid, name, symbol, colorHex: String; var order: Int }
     struct Check: Codable { var habitUID, dayISO: String }
 
-    var version = 2
+    var version = 4
     var exportedAt = Date()
+    var v4: V4? = nil
     var tags: [TagDTO]? = nil
     var subtasks: [SubDTO]? = nil
     var series: [SeriesDTO]? = nil
@@ -201,18 +209,30 @@ struct AjanBackup: Codable {
 
     @MainActor
     static func export(context: ModelContext) throws -> URL {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Ajan-yedek-\(CivilDate.today().iso).json")
+        try encoded(context: context, includeAttachments: false).write(to: url, options: .atomic)
+        return url
+    }
+
+    @MainActor
+    static func encoded(context: ModelContext, includeAttachments: Bool) throws -> Data {
         let base = AjanBackup(
             items: try context.fetch(FetchDescriptor<AgendaItem>()).map {
                 Item(uid: $0.uid, title: $0.title, dayISO: $0.dayISO, statusRaw: $0.statusRaw, minuteOfDay: $0.minuteOfDay,
                      orgShortName: $0.orgShortName, movedFromISO: $0.movedFromISO, order: $0.order, createdAt: $0.createdAt,
                      detail: $0.detail, priority: $0.priority, reminderOffsets: $0.reminderOffsets, tagUIDs: $0.tagUIDs,
-                     seriesUID: $0.seriesUID, completedAt: $0.completedAt, carriedCount: $0.carriedCount)
+                     seriesUID: $0.seriesUID, completedAt: $0.completedAt, carriedCount: $0.carriedCount,
+                     contactName: $0.contactName, contactPhone: $0.contactPhone, contactEmail: $0.contactEmail,
+                     address: $0.address, latitude: $0.latitude, longitude: $0.longitude)
             },
             notes: try context.fetch(FetchDescriptor<DayNote>()).map { Note(dayISO: $0.dayISO, text: $0.text, water: $0.water) },
             leaves: try context.fetch(FetchDescriptor<LeaveEntry>()).map {
-                Leave(startISO: $0.startISO, endISO: $0.endISO, typeRaw: $0.typeRaw, note: $0.note)
+                Leave(startISO: $0.startISO, endISO: $0.endISO, typeRaw: $0.typeRaw, note: $0.note, isDraft: $0.isDraft)
             },
-            orgs: try context.fetch(FetchDescriptor<OrgEntry>()).map { Org(name: $0.name, shortName: $0.shortName, colorHex: $0.colorHex) },
+            orgs: try context.fetch(FetchDescriptor<OrgEntry>()).map {
+                Org(name: $0.name, shortName: $0.shortName, colorHex: $0.colorHex, address: $0.address)
+            },
             workedWeekends: try context.fetch(FetchDescriptor<WorkedWeekend>()).map(\.dayISO),
             habits: try context.fetch(FetchDescriptor<Habit>()).map {
                 HabitDTO(uid: $0.uid, name: $0.name, symbol: $0.symbol, colorHex: $0.colorHex, order: $0.order)
@@ -234,13 +254,11 @@ struct AjanBackup: Codable {
                       orgShortName: $0.orgShortName, tagUIDs: $0.tagUIDs, reminderOffsets: $0.reminderOffsets,
                       detail: $0.detail, skippedISOs: $0.skippedISOs, priority: $0.priority, isActive: $0.isActive)
         }
+        backup.v4 = try V4.make(context: context, includeAttachments: includeAttachments)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("Ajan-yedek-\(CivilDate.today().iso).json")
-        try encoder.encode(backup).write(to: url, options: .atomic)
-        return url
+        return try encoder.encode(backup)
     }
 
     /// Mevcut verinin üzerine ekler; aynı kayıtlar (uid / gün / kısaltma) tekrar eklenmez.
@@ -268,6 +286,12 @@ struct AjanBackup: Codable {
             item.seriesUID = i.seriesUID
             item.completedAt = i.completedAt
             item.carriedCount = i.carriedCount ?? 0
+            item.contactName = i.contactName ?? ""
+            item.contactPhone = i.contactPhone ?? ""
+            item.contactEmail = i.contactEmail ?? ""
+            item.address = i.address ?? ""
+            item.latitude = i.latitude
+            item.longitude = i.longitude
             context.insert(item)
             added += 1
         }
@@ -322,13 +346,17 @@ struct AjanBackup: Codable {
         let leaveKeys = Set(try context.fetch(FetchDescriptor<LeaveEntry>()).map { "\($0.startISO)|\($0.endISO)|\($0.typeRaw)" })
         for l in b.leaves where !leaveKeys.contains("\(l.startISO)|\(l.endISO)|\(l.typeRaw)") {
             guard let s = CivilDate(iso: l.startISO), let e = CivilDate(iso: l.endISO) else { continue }
-            context.insert(LeaveEntry(start: s, end: e, type: LeaveType(rawValue: l.typeRaw) ?? .annual, note: l.note))
+            let entry = LeaveEntry(start: s, end: e, type: LeaveType(rawValue: l.typeRaw) ?? .annual, note: l.note)
+            entry.isDraft = l.isDraft ?? false
+            context.insert(entry)
             added += 1
         }
 
         let orgKeys = Set(try context.fetch(FetchDescriptor<OrgEntry>()).map(\.shortName))
         for o in b.orgs where !orgKeys.contains(o.shortName) {
-            context.insert(OrgEntry(name: o.name, shortName: o.shortName, colorHex: o.colorHex))
+            let org = OrgEntry(name: o.name, shortName: o.shortName, colorHex: o.colorHex)
+            org.address = o.address ?? ""
+            context.insert(org)
             added += 1
         }
 
@@ -349,6 +377,8 @@ struct AjanBackup: Codable {
         for c in b.habitChecks where !checkKeys.contains("\(c.habitUID)|\(c.dayISO)") {
             if let d = CivilDate(iso: c.dayISO) { context.insert(HabitCheck(habitUID: c.habitUID, day: d)); added += 1 }
         }
+
+        if let v4 = b.v4 { added += try v4.restore(context: context) }
 
         for (key, value) in b.settings {
             if key == SettingsKey.waterGoal, let v = Int(value) {

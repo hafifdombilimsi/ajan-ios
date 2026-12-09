@@ -13,6 +13,8 @@ enum NotificationScheduler {
         static let morning = "MORNING"
         static let evening = "EVENING"
         static let leave = "LEAVE"
+        static let weekly = "WEEKLY"
+        static let personal = "PERSONAL"
     }
 
     enum Action {
@@ -55,7 +57,12 @@ enum NotificationScheduler {
                                  icon: UNNotificationActionIcon(systemImageName: "list.bullet")),
         ], intentIdentifiers: [], options: [])
         let leave = UNNotificationCategory(identifier: Category.leave, actions: [], intentIdentifiers: [], options: [])
-        center.setNotificationCategories([task, morning, evening, leave])
+        let weekly = UNNotificationCategory(identifier: Category.weekly, actions: [
+            UNNotificationAction(identifier: Action.review, title: "Gözden geçir", options: [.foreground],
+                                 icon: UNNotificationActionIcon(systemImageName: "calendar.badge.checkmark")),
+        ], intentIdentifiers: [], options: [])
+        let personal = UNNotificationCategory(identifier: Category.personal, actions: [], intentIdentifiers: [], options: [])
+        center.setNotificationCategories([task, morning, evening, leave, weekly, personal])
     }
 
     static func isAuthorized() async -> Bool {
@@ -116,9 +123,20 @@ enum NotificationScheduler {
         let content = UNMutableNotificationContent()
         content.title = n.title
         content.body = n.body
+        if Prefs.hideNotificationTitles {
+            switch n.kind {
+            case .task, .snooze:
+                content.title = "Ajan hatırlatma"
+                content.body = "Bir görevin zamanı geldi. Ayrıntı için dokun."
+            case .morning, .evening, .weekly:
+                content.body = "Ayrıntı için dokun."
+            default:
+                break
+            }
+        }
         content.sound = .default
         content.threadIdentifier = n.kind == .task || n.kind == .snooze ? "day-\(n.at.day.iso)" : n.kind.rawValue
-        var info: [String: String] = ["kind": n.kind.rawValue, "day": n.at.day.iso]
+        var info: [String: String] = ["kind": n.id.hasPrefix("report-") ? "report" : n.kind.rawValue, "day": n.at.day.iso]
         if let uid = n.itemUID { info["uid"] = uid }
         content.userInfo = info
         switch n.kind {
@@ -126,6 +144,8 @@ enum NotificationScheduler {
         case .morning: content.categoryIdentifier = Category.morning
         case .evening: content.categoryIdentifier = Category.evening
         case .leave: content.categoryIdentifier = Category.leave
+        case .weekly: content.categoryIdentifier = Category.weekly
+        case .personal: content.categoryIdentifier = Category.personal
         }
         if let f = n.filterKey, !f.isEmpty { content.filterCriteria = f }
         if n.kind == .morning || n.kind == .evening { content.relevanceScore = 0.8 }
@@ -160,9 +180,15 @@ enum NotificationScheduler {
             let dayISO = day.iso
             return items.filter { $0.dayISO < dayISO && $0.dayISO >= fromMissed && $0.seriesUID == nil }.count
         }
+        let personal = Dictionary(grouping: PersonalAgenda.events(from: today, through: today.adding(days: 6),
+                                                                  context: context, calendar: calendar, today: today),
+                                  by: \.day)
+        let weeklyDay = weeklyReviewDay(from: today)
         for offset in 0..<7 {
             let day = today.adding(days: offset)
             let dayItems = byDay[day.iso] ?? []
+            let personalLine = PersonalAgenda.digestLine(personal[day] ?? [])
+            var personalCovered = false
             if Prefs.morningEnabled {
                 let at = LocalMoment(day: day, minute: Prefs.morningMinute)
                 let holiday: String? = {
@@ -171,12 +197,35 @@ enum NotificationScheduler {
                 }()
                 let skip = Prefs.morningWorkdaysOnly && !calendar.isWorkday(day) && holiday == nil
                 let carried = offset == 0 && Prefs.carryMode != .off ? missedCount(day) : 0
-                if at > now, !skip,
-                   let text = DigestComposer.morning(open: dayItems.map(line), events: eventLines?(day) ?? [],
-                                                     carried: carried, holidayName: holiday) {
-                    digests.append(PlannedNotification(id: "morning-\(day.iso)", kind: .morning, at: at,
+                if at > now, !skip {
+                    if let text = DigestComposer.morning(open: dayItems.map(line), events: eventLines?(day) ?? [],
+                                                         carried: carried, holidayName: holiday) {
+                        let body = text.body + (personalLine.map { " Ayrıca: \($0)." } ?? "")
+                        digests.append(PlannedNotification(id: "morning-\(day.iso)", kind: .morning, at: at,
+                                                           title: text.title, body: body))
+                        personalCovered = true
+                    } else if let personalLine {
+                        digests.append(PlannedNotification(id: "morning-\(day.iso)", kind: .morning, at: at,
+                                                           title: "Günaydın", body: "Bugün: \(personalLine)."))
+                        personalCovered = true
+                    }
+                }
+            }
+            if !personalCovered, let personalLine {
+                let at = LocalMoment(day: day, minute: Prefs.personalReminderMinute)
+                if at > now {
+                    digests.append(PlannedNotification(id: "personal-\(day.iso)", kind: .personal, at: at,
+                                                       title: "Bugün", body: personalLine))
+                }
+            }
+            if Prefs.weeklyReviewEnabled, day == weeklyDay {
+                let at = LocalMoment(day: day, minute: Prefs.weeklyReviewMinute)
+                if at > now {
+                    let text = weeklyText(context: context, day: day)
+                    digests.append(PlannedNotification(id: "weekly-\(day.iso)", kind: .weekly, at: at,
                                                        title: text.title, body: text.body))
                 }
+                continue
             }
             if Prefs.eveningEnabled {
                 let at = LocalMoment(day: day, minute: Prefs.eveningMinute)
@@ -193,9 +242,71 @@ enum NotificationScheduler {
         }
 
         let leave = leaveNotifications(context: context, calendar: calendar, now: now)
+            + personalAdvance(context: context, calendar: calendar, now: now)
+            + reportNotice(calendar: calendar, now: now)
         let planner = NotificationPlanner(untimedMinute: Prefs.untimedMinute, eveningMinute: Prefs.eveningMinute,
                                           limit: 64 - digests.count - leave.count)
         return planner.plan(tasks: tasks, now: now) + digests + leave
+    }
+
+    /// Bugünden itibaren 7 gün içinde gözden geçirme günü.
+    static func weeklyReviewDay(from today: CivilDate) -> CivilDate? {
+        (0..<7).map { today.adding(days: $0) }.first { $0.weekday.rawValue == Prefs.weeklyReviewWeekday }
+    }
+
+    static func weeklyText(context: ModelContext, day: CivilDate) -> (title: String, body: String) {
+        let start = day.startOfWeek
+        let fromISO = start.iso, toISO = day.iso
+        let nextFrom = start.adding(days: 7).iso, nextTo = start.adding(days: 13).iso
+        let all = ((try? context.fetch(FetchDescriptor<AgendaItem>())) ?? [])
+            .filter { $0.dayISO >= fromISO && $0.dayISO <= nextTo }
+        let week = all.filter { $0.dayISO <= toISO }
+        let next = all.filter { $0.dayISO >= nextFrom && $0.status == .open }
+        let counts = Dictionary(grouping: next, by: \.day).mapValues(\.count)
+        let busiest = counts.max { $0.value < $1.value }.map { (day: $0.key, count: $0.value) }
+        return WeeklyReviewComposer.notification(done: week.filter { $0.status == .done }.count,
+                                                 open: week.filter { $0.status == .open }.count,
+                                                 nextWeek: next.count, busiest: busiest)
+    }
+
+    /// Kişisel kayıtların "gün önce" hatırlatmaları (doğum günü, fatura, araç).
+    static func personalAdvance(context: ModelContext, calendar: WorkCalendar, now: LocalMoment) -> [PlannedNotification] {
+        let today = now.day
+        let minute = Prefs.personalReminderMinute
+        var out: [PlannedNotification] = []
+        let events = PersonalAgenda.events(from: today.adding(days: 1), through: today.adding(days: 45),
+                                           context: context, calendar: calendar, today: today)
+        let dates = Dictionary(((try? context.fetch(FetchDescriptor<PersonalDate>())) ?? []).map { ($0.uid, $0) },
+                               uniquingKeysWith: { a, _ in a })
+        let bills = Dictionary(((try? context.fetch(FetchDescriptor<Bill>())) ?? []).map { ($0.uid, $0) },
+                               uniquingKeysWith: { a, _ in a })
+        let vdates = Dictionary(((try? context.fetch(FetchDescriptor<VehicleDate>())) ?? []).map { ($0.uid, $0) },
+                                uniquingKeysWith: { a, _ in a })
+        for e in events where !e.autoPay {
+            let before: [Int]
+            switch e.kind {
+            case .date: before = [dates[e.refUID]?.remindDaysBefore ?? 0]
+            case .bill: before = [bills[e.refUID]?.remindDaysBefore ?? 0]
+            case .vehicle: before = vdates[e.refUID]?.reminderDays ?? []
+            }
+            for n in before where n > 0 {
+                let at = LocalMoment(day: e.day.adding(days: -n), minute: minute)
+                guard at > now else { continue }
+                out.append(PlannedNotification(id: "advance-\(e.id)-\(n)", kind: .personal, at: at,
+                                               title: e.title, body: "\(n) gün sonra · \(e.day.shortTurkish) \(e.day.weekday.turkishName)"))
+            }
+        }
+        return Array(out.sorted { $0.at < $1.at }.prefix(8))
+    }
+
+    /// Ayın son iş günü 17:00: "Faaliyet raporun hazır".
+    static func reportNotice(calendar: WorkCalendar, now: LocalMoment) -> [PlannedNotification] {
+        guard Prefs.activityReportNotice else { return [] }
+        let day = calendar.workdayOnOrBefore(now.day.lastDayOfMonth)
+        let at = LocalMoment(day: day, minute: 17 * 60)
+        guard at > now else { return [] }
+        return [PlannedNotification(id: "report-\(day.iso)", kind: .personal, at: at, title: "Faaliyet raporun hazır",
+                                    body: "\(day.monthName) ayının iş kayıtlarından rapor hazır. Dokun, PDF ya da Excel olarak paylaş.")]
     }
 
     private static func line(_ item: AgendaItem) -> DigestComposer.Line {
@@ -253,7 +364,7 @@ enum LeaveData {
     }
 
     static func summary(context: ModelContext) -> LeaveSummary {
-        let leaves = (try? context.fetch(FetchDescriptor<LeaveEntry>())) ?? []
+        let leaves = ((try? context.fetch(FetchDescriptor<LeaveEntry>())) ?? []).filter { !$0.isDraft }
         return LeaveCalculator(policy: policy(), calendar: AjanCalendar.make(context: context))
             .summary(on: .today(), records: leaves.map(\.record))
     }

@@ -2,6 +2,8 @@ import Foundation
 
 public enum LeaveType: String, Codable, Sendable, CaseIterable {
     case annual, excuse, sick, unpaid
+    /// Pazar / resmi tatil çalışması karşılığı (Faz 6)
+    case compensatory
 
     public var title: String {
         switch self {
@@ -9,6 +11,7 @@ public enum LeaveType: String, Codable, Sendable, CaseIterable {
         case .excuse: "Mazeret izni"
         case .sick: "Rapor"
         case .unpaid: "Ücretsiz izin"
+        case .compensatory: "Telafi izni"
         }
     }
 

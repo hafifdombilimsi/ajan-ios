@@ -41,6 +41,9 @@ struct SettingsScreen: View {
                     }
                     .onDelete { idx in idx.map { orgs[$0] }.forEach { context.delete($0) } }
                     Button("Kurum ekle", systemImage: "plus") { addingOrg = true }
+                    NavigationLink { OrgsScreen() } label: {
+                        Label("Kurum dosyaları: muhatap, adres, cihaz, not", systemImage: "building.2")
+                    }
                 } header: {
                     Text("Kurumlar")
                 } footer: {
@@ -53,6 +56,11 @@ struct SettingsScreen: View {
                     }
                     NavigationLink { TagsSettingsView() } label: { Label("Etiketler", systemImage: "tag") }
                     NavigationLink { SeriesListView() } label: { Label("Tekrarlayan işler", systemImage: "repeat") }
+                    NavigationLink { TemplatesSettingsView() } label: { Label("Şablonlar", systemImage: "doc.on.doc") }
+                    NavigationLink { OvertimeSettingsView() } label: { Label("Mesai ve telafi izni", systemImage: "clock.badge.checkmark") }
+                    NavigationLink { WorkSettingsView() } label: { Label("İş kaydı, rapor ve masraf", systemImage: "doc.text") }
+                    NavigationLink { PersonalScreen() } label: { Label("Kişisel: özel günler, faturalar, araç", systemImage: "person.crop.circle") }
+                    NavigationLink { SecuritySettingsView() } label: { Label("Gizlilik ve \(AppLock.biometryName) kilidi", systemImage: "lock") }
                 } header: {
                     Text("Planlama")
                 }
@@ -136,8 +144,10 @@ struct SettingsScreen: View {
                 } header: {
                     Text("Yedek")
                 } footer: {
-                    Text("İçe aktarma mevcut verinin üstüne ekler, aynı kayıtları tekrar eklemez. Taranan sayfa görselleri yedeğe dahil değildir.")
+                    Text("İçe aktarma mevcut verinin üstüne ekler, aynı kayıtları tekrar eklemez. Taranan sayfa görselleri ve ekler bu yedeğe dahil değildir.")
                 }
+
+                BackupSettingsSection()
 
                 Section {
                     LabeledContent("Sürüm", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "-")
@@ -227,6 +237,7 @@ struct OrgEditor: View {
                 TextField("Tam ad (isteğe bağlı)", text: $name)
                 ColorPicker("Renk", selection: $color, supportsOpacity: false)
             }
+            .keyboardDone()
             .navigationTitle(org == nil ? "Yeni kurum" : shortName)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -279,6 +290,7 @@ struct HabitEditor: View {
             Form {
                 TextField("Ad (Spor, Kitap...)", text: $name)
                 ColorPicker("Renk", selection: $color, supportsOpacity: false)
+                    .keyboardDone()
                 Section("Simge") {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 14) {
                         ForEach(Self.symbols, id: \.self) { s in

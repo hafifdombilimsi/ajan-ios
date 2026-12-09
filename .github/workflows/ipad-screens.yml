@@ -1,0 +1,55 @@
+# iPad ekran görüntüleri (elle çalıştırılır). iPad'i olmayanlar için düzen kontrolü.
+# Simülatörde örnek veriyle açar, ana ekranların görüntüsünü artifact olarak yükler.
+name: iPad görüntüleri
+
+on:
+  workflow_dispatch:
+
+jobs:
+  screens:
+    runs-on: xcode-27
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Araçlar ve proje
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Simülatörü hazırla
+        run: |
+          DEVICE=$(xcrun simctl list devices available | grep -E "iPad Pro 13|iPad Air 13|iPad Pro|iPad Air" | head -1 | sed -E 's/^ *(.*) \(([0-9A-F-]+)\).*/\2/')
+          echo "Cihaz: $DEVICE"
+          echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
+          xcrun simctl boot "$DEVICE" || true
+          xcrun simctl bootstatus "$DEVICE" -b
+
+      - name: Derle
+        run: |
+          xcodebuild build -project Ajan.xcodeproj -scheme Ajan \
+            -destination "id=$DEVICE" -derivedDataPath build CODE_SIGNING_ALLOWED=NO | tail -5
+          APP=$(find build/Build/Products -name "Ajan.app" -maxdepth 3 | head -1)
+          echo "APP=$APP" >> "$GITHUB_ENV"
+
+      - name: Görüntüler
+        run: |
+          mkdir -p shots
+          xcrun simctl install "$DEVICE" "$APP"
+          BID=com.hafifdombilimsi.ajan
+          xcrun simctl launch "$DEVICE" $BID -demoData YES
+          sleep 12
+          xcrun simctl io "$DEVICE" screenshot shots/01-gun-dikey.png
+          for host in week month leave summary personal report expenses orgs; do
+            xcrun simctl openurl "$DEVICE" "ajan://$host"
+            sleep 5
+            xcrun simctl io "$DEVICE" screenshot "shots/$host.png"
+          done
+          xcrun simctl openurl "$DEVICE" "ajan://day/$(date +%F)"
+          sleep 4
+          xcrun simctl io "$DEVICE" screenshot shots/99-gun.png
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ipad-goruntuleri
+          path: shots/
