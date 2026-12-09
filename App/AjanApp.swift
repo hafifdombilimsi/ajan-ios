@@ -115,6 +115,7 @@ struct RootView: View {
             KeyboardDismisser.shared.install()
             if lock.isLocked { await lock.unlock() }
             seedIfNeeded()
+            DemoData.seedIfRequested(context: context)
             removeDuplicateOrganizations()
             await AppMaintenance.run(context: context, force: true)
         }
