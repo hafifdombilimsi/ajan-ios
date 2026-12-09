@@ -56,10 +56,14 @@ enum NotificationActions {
         case A.carryToTomorrow:
             CarryOver.carryTodayToTomorrow(context: context)
         case A.review:
-            DeepLinkInbox.shared.url = URL(string: "ajan://review")
+            DeepLinkInbox.shared.url = URL(string: kind == "weekly" ? "ajan://weekly" : "ajan://review")
         case UNNotificationDefaultActionIdentifier:
             if kind == "evening" {
                 DeepLinkInbox.shared.url = URL(string: "ajan://review")
+            } else if kind == "weekly" {
+                DeepLinkInbox.shared.url = URL(string: "ajan://weekly")
+            } else if kind == "report" {
+                DeepLinkInbox.shared.url = URL(string: "ajan://report")
             } else if let dayISO {
                 DeepLinkInbox.shared.url = URL(string: "ajan://day/\(dayISO)")
             }
@@ -99,7 +103,10 @@ enum AppMaintenance {
         SeriesEngine.removeDuplicates(context: context)
         SeriesEngine.generateAll(context: context, calendar: AjanCalendar.make(context: context))
         autoCarryIfNeeded(context: context)
+        seedTemplatesIfNeeded(context: context)
         try? context.save()
+        SpotlightIndexer.reindexIfNeeded(context: context)
+        AutoBackup.runIfDue(context: context)
         CalendarStore.shared.writeWidgetSnapshot()
         WidgetCenter.shared.reloadAllTimelines()
         await NotificationScheduler.rebuild(context: context)
@@ -114,6 +121,18 @@ enum AppMaintenance {
             }
         }
         AppGroup.defaults.set(true, forKey: SettingsKey.didSeedTags)
+    }
+
+    static func seedTemplatesIfNeeded(context: ModelContext) {
+        guard !AppGroup.defaults.bool(forKey: SettingsKey.didSeedTemplates) else { return }
+        if ((try? context.fetchCount(FetchDescriptor<TaskTemplate>())) ?? 0) == 0 {
+            for (i, t) in AjanSchema.seedTemplates.enumerated() {
+                let tpl = TaskTemplate(name: t.name, title: t.title, order: i)
+                tpl.stepsText = t.steps
+                context.insert(tpl)
+            }
+        }
+        AppGroup.defaults.set(true, forKey: SettingsKey.didSeedTemplates)
     }
 
     /// İki cihaz da başlangıç etiketlerini eklemişse iCloud birleşmesinden sonra çiftleri temizler.
