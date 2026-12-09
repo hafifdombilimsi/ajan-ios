@@ -1,11 +1,11 @@
-# Faz 6 Çalışma Planı: Klavye Rahatlığı, Widget Ailesi ve iPad Kontrolü
+# Faz 6 Çalışma Planı: Klavye, Widget'lar, Şablonlar, Mesai ve Haftalık Düzen
 
 > Durum: Plan (henüz uygulanmadı) · Hazırlanma: 9 Aralık 2026
 > Hedef sürüm: **0.6.0**, tek TestFlight derlemesi olarak toplu çıkacak.
 
 ## 1. Özet
 
-Faz 5 (0.5.0) sorunsuz çalışıyor; iCloud eşitlemesi her açılışta güncelleniyor, kullanımda büyük bir sorun yok. Faz 6 bu yüzden küçük ama her gün hissedilen rötuşlardan oluşuyor:
+Faz 5 (0.5.0) sorunsuz çalışıyor; iCloud eşitlemesi her açılışta güncelleniyor, kullanımda büyük bir sorun yok. Faz 6 iki parçadan oluşuyor: her gün hissedilen küçük rötuşlar (A-E) ve ajandayı iş takibinde daha güçlü yapan yeni özellikler (F-J):
 
 | # | Özellik | Kısa açıklama |
 | --- | --- | --- |
@@ -14,8 +14,15 @@ Faz 5 (0.5.0) sorunsuz çalışıyor; iCloud eşitlemesi her açılışta günce
 | C | Haftalık widget genişletme | Mevcut Hafta widget'ına küçük boy ve "bugünden itibaren 7 gün" seçeneği |
 | D | Aylık widget genişletme | Mevcut Ay widget'ına orta boy, etiket filtresi ve görev yoğunluğu |
 | E | iPad notu | iPad hiç denenmedi; risk listesi ve CI'da iPad simülatör ekran görüntüleri |
+| F | Görev şablonları | Sık yapılan işler için hazır görev + adım listesi ("arıza ziyareti" gibi) |
+| G | Mesai ve fazla çalışma takibi | Fazla mesai saatleri, çalışılan hafta sonları ve karşılığında hak edilen izin |
+| H | Kurum raporu | Kurum bazında iş listesi ve sayıları; ay, yıl ya da özel aralık; PDF |
+| I | Spotlight ve Siri | Görevler iPhone aramasında çıkar; Siri'ye yeni sorular ("yarın ne var", "kaç gün iznim kaldı") |
+| J | Haftalık gözden geçirme | Pazar akşamı kısa ekran: geçen hafta, kalanlar, yeni haftaya taşıma |
 
-**Kapsam dışı:** Yeni veri modeli, iCloud şema değişikliği, yeni bildirim türleri. Faz 6 **şemaya dokunmaz**, bu yüzden CloudKit tarafında canlıya alma adımı gerekmez.
+**Kapsam dışı:** Canlı Etkinlik / Dynamic Island (Selim istemiyor: pil tüketiyor, gereksiz). Apple Watch, konum tabanlı hatırlatma.
+
+A-E şemaya dokunmaz. F ve G iki yeni kayıt türü ekler (yalnızca ekleme, bkz. 3.3); bu yüzden Faz 5'teki gibi CloudKit şeması derlemeden **önce** canlıya alınır.
 
 ## 2. Mevcut durumdan çıkan tespitler
 
@@ -25,7 +32,12 @@ Faz 5 (0.5.0) sorunsuz çalışıyor; iCloud eşitlemesi her açılışta günce
   - `WeekWidget` ("Hafta"): orta ve büyük, etiket filtresi var. Hafta pazartesiden başlıyor; küçük boyu yok.
   - `MonthWidget` ("Ay"): **yalnızca büyük**, `StaticConfiguration` olduğu için etiket filtresi yok. Gün başına tek bir nokta var, yoğunluk farkı görünmüyor.
   - Bugün widget'ı (`TodayWidget`) orta ve büyük; küçük boyda onun yerine "Sıradaki" var.
-  - Selim haftalık/aylık widget önerdi; yani mevcut Hafta ve Ay widget'ları galeride yeterince göze çarpmıyor. Ad ve açıklamalar netleşecek (bkz. 5.3, 5.4).
+  - Selim galeride Hafta ve Ay widget'larını ilk bakışta gözden kaçırdı; yani ad ve açıklamalar yeterince göze çarpmıyor. Netleşecek (bkz. 5.3, 5.4).
+- **Özet ekranı** (`SummaryScreen.swift`): Hafta/Ay/Yıl seçimi ve "Kurumlara göre" çubuk grafiği zaten var. Kurum raporu (H) bunun üstüne kurulur: grafikten kuruma dokununca iş listesi, özel aralık ve PDF eklenir.
+- **PDF** (`Export.swift`, `WeekPDF`): Haftalık PDF düzeni hazır; kurum raporu aynı yöntemle (SwiftUI görünümü > PDF) üretilir.
+- **Siri** (`Shared/Intents.swift`, `AjanShortcuts`): "Görev ekle", "Bugün ne var?", "Kalanları taşı" zaten var. Spotlight dizini hiç yok (`CoreSpotlight` kullanılmıyor).
+- **Hafta sonu çalışma** (`WorkedWeekend`): Hangi hafta sonunun çalışıldığı biliniyor ama saat, fazla mesai ve karşılığındaki izin tutulmuyor. İzin türleri: yıllık, mazeret, rapor, ücretsiz (`LeaveType`).
+- **Akşam kapanışı** (`EveningReviewSheet`) ve `CarryOverPlanner`: Haftalık gözden geçirme (J) bunları haftalık ölçekte yeniden kullanır.
 - **iPad**: `project.yml` içinde `TARGETED_DEVICE_FAMILY: "1,2"`, yani uygulama iPad'e de kuruluyor ama Selim'in iPad'i olmadığı için hiç denenmedi. CI (`ios.yml`) yalnızca derliyor, simülatörde çalıştırmıyor.
 
 ## 3. Mimari kararlar
@@ -58,9 +70,26 @@ Yeni veri okuma kodu yazılmaz. `FilteredDaysProvider(range:)` zaten `.today`, `
 - `WidgetFilterIntent`'e opsiyonel bir parametre eklenir: **Hafta başlangıcı** (`Pazartesi` / `Bugün`). Varsayılan Pazartesi, yani mevcut kurulu widget'lar değişmez.
 - Widget `kind` adları **değişmez** (`WeekWidget`, `MonthWidget`). Değişirse ana ekrandaki widget'lar kaybolur.
 
+### 3.3 Yalnızca ekleme yapan şema değişiklikleri
+
+Faz 5'teki kural sürer: canlı iCloud şemasında alan silinmez, yeniden adlandırılmaz. Yeni kayıt türleri ayrı, metin kimlikle bağlanır (`parentUID` deseni).
+
+### 3.4 Spotlight dizini cihazda kalır
+
+`CoreSpotlight` dizini yalnızca bu cihazın aramasında kullanılır, Apple'a ya da başka bir yere gönderilmez. Görev eklenince/değişince/silinince dizin güncellenir; iCloud'dan gelen değişiklikte de aynı yol çalışır. Ayarlarda "Görevler iPhone aramasında görünsün" anahtarı olur (varsayılan açık); kapatılınca dizin tamamen silinir.
+
 ## 4. Veri modeli
 
-Değişiklik yok. SwiftData modeli, iCloud şeması ve yedek biçimi (`AjanBackup` v2) aynı kalır.
+Mevcut modeller değişmez. Yeni kayıt türleri (`schema.ckdb`'ye eklenecek):
+
+| Model | Alanlar | Not |
+| --- | --- | --- |
+| `TaskTemplate` | `uid`, `name`, `title`, `detail`, `stepsText` (satır satır adımlar), `tagUIDs`, `orgShortName?`, `priority`, `minuteOfDay?`, `order`, `useCount` | Şablon (F) |
+| `OvertimeEntry` | `uid`, `dayISO`, `minutes`, `kindRaw` (`weekday` / `weekend` / `holiday`), `note`, `createdAt` | Fazla mesai kaydı (G) |
+
+- İzin türlerine **telafi izni** eklenir (`LeaveType.compensatory`, ham değer `"compensatory"`). Eski sürüm bu değeri tanımazsa yıllık izin sanar; bu yüzden iki cihaz aynı sürüme geçene kadar telafi izni girilmemesi test notuna yazılır.
+- Yedek biçimi **v3** olur: şablonlar ve mesai kayıtları eklenir; v1 ve v2 yedekleri okunmaya devam eder.
+- Haftalık gözden geçirme (J) yeni kayıt istemez; gözden geçirme notu o pazarın `DayNote`'una eklenir.
 
 ## 5. Özellik ayrıntıları
 
@@ -117,10 +146,68 @@ Selim'in iPad'i olmadığı için **iPad'de hiçbir sürüm denenmedi**. Uygulam
   - Bildirimler iPad'de varsayılan kapalı (Faz 5 kararı), değişmiyor.
 - **Karar:** CI görüntülerinde ciddi bir bozukluk çıkarsa ya iPad düzeni düzeltilir ya da geçici olarak `TARGETED_DEVICE_FAMILY: "1"` yapılıp iPad desteği kapatılır (bkz. 11).
 
+### 5.6 Görev şablonları (F)
+
+Sık tekrar eden ama tarihi belli olmayan işler için (tekrarlayan görevden farkı bu: şablon elle, istenen gün kullanılır).
+
+- **Oluşturma:** Görev ayrıntısında "Şablon olarak kaydet" (başlık, not, adımlar, etiket, kurum, öncelik ve varsa saat alınır) ya da Ayarlar > Şablonlar'dan sıfırdan.
+- **Kullanma:**
+  - Hızlı giriş çubuğunda `/` yazınca şablon listesi açılır: `/arıza EGM yarın` "Arıza ziyareti" şablonunu EGM kurumuyla yarına ekler. `QuickEntryParser` şablon adını ve kalan metni ayırır (AjandaCore'da, test edilir).
+  - Gün ekranında "+" menüsünde "Şablondan ekle".
+  - Siri/Kısayollar: "Ajan'a arıza ziyareti şablonunu ekle".
+- **Adımlar** görevin alt görevleri (`SubTask`) olarak açılır; şablon sonradan değişse de önceden açılmış görevler etkilenmez.
+- Şablon listesi en çok kullanılandan başlar (`useCount`).
+- Örnek şablonlar (ilk açılışta önerilir, silinebilir): "Arıza ziyareti", "Toplantı hazırlığı", "Rapor teslimi".
+
+### 5.7 Mesai ve fazla çalışma takibi (G)
+
+- **Kayıt:** Gün ekranında "Mesai" satırı: "+2 saat fazla mesai". Hafta sonu ya da tatilde "Bu gün çalıştım" işaretlenince (mevcut `WorkedWeekend`) saat sorulur, varsayılan 8 saat.
+- **Özet:** İzin ekranına "Mesai" kartı eklenir:
+  - Bu ay / bu yıl toplam fazla mesai saati
+  - Çalışılan hafta sonu ve tatil günü sayısı
+  - Hak edilen telafi izni, kullanılan telafi izni, kalan
+- **Hesap kuralı ayarlanabilir** (kurumdan kuruma değişiyor): "1 gün izin = 8 saat" ve "hafta sonu/tatil çalışması 1 günü = kaç gün izin" (varsayılan 1). Hesap `OvertimeLedger` adıyla AjandaCore'da, test edilir.
+- **Telafi izni** izin ekranından normal izin gibi girilir, mesai bakiyesinden düşer; yıllık izin bakiyesine dokunmaz.
+- PDF: aylık mesai dökümü (gün, saat, not), amire vermek için.
+
+### 5.8 Kurum raporu (H)
+
+Özet ekranındaki "Kurumlara göre" grafiği genişler:
+
+- Grafikte kuruma dokununca o kurumun bu aralıktaki işleri listelenir (tarih, başlık, durum, varsa alt adım ilerlemesi).
+- Aralık seçimine **Özel** eklenir (iki tarih arası), Hafta/Ay/Yıl korunur.
+- Her kurum için: toplam iş, biten, açık, ertelenen, en yoğun ay.
+- **PDF:** "Kurum raporu" tek kurum ya da tüm kurumlar için; başlıkta aralık, altında iş listesi. `WeekPDF` ile aynı yöntem.
+- Etiket filtresi de uygulanabilir ("EGM, yalnızca İş").
+
+### 5.9 Spotlight ve Siri (I)
+
+- **Spotlight:** Görevler (başlık, not, alt adımlar, kurum, tarih) iPhone aramasında çıkar; dokununca uygulama o görevi açar. Son 1 yıl ve gelecekteki görevler dizinlenir, daha eskisi dizine girmez (arama içi uygulama araması ile bulunabilir). Ayrıntı ve kapatma anahtarı 3.4'te.
+- **Yeni Siri komutları** (mevcut üç komutun yanına):
+  - "Ajan yarın ne var?" / "Ajan bu hafta ne var?"
+  - "Ajan kaç gün iznim kaldı?" (yıllık izin ve telafi izni bakiyesi)
+  - "Ajan sıradaki iş ne?"
+  - "Ajan'a şablondan ekle" (F)
+- Görevler `AppEntity` olarak tanımlanır; böylece Kısayollar uygulamasında da "görev bul", "görevi tamamla" eylemleri çıkar.
+
+### 5.10 Haftalık gözden geçirme (J)
+
+- **Ne zaman:** Pazar 20:00 bildirim (ayarlanabilir, kapatılabilir). Pazar günü akşam kapanışının yerine geçer, iki bildirim gelmez. Bildirim planında tek bir yer kaplar (64 sınırına etkisi yok denecek kadar az).
+- **Ekran** (`WeeklyReviewSheet`), üç bölüm:
+  1. **Geçen hafta:** biten iş sayısı, tamamlama oranı, kurumlara göre dağılım, alışkanlık serileri.
+  2. **Kalanlar:** açık işler listesi; her birine "Yeni haftaya taşı" (pazartesiye ya da seçilen güne), "İptal", "Bırak". Tümünü taşıma düğmesi. Taşıma mevcut erteleme yolunu kullanır (eski günde iz kalır).
+  3. **Gelecek hafta:** tatiller, izinler, saatli görevler, takvim etkinlikleri; çok yoğun gün varsa uyarı ("Çarşamba 7 iş").
+- İsteğe bağlı kısa not alanı ("Bu hafta neler öğrendim") o pazarın gün notuna eklenir.
+- Uygulama içinden de açılır: Özet ekranında "Haftayı gözden geçir".
+
 ## 6. Ekran ve ayar değişiklikleri
 
 - Tüm ekranlar ve düzenleyiciler: `.ajanKeyboard()` (görünür tek fark klavyenin üstündeki "Bitti").
-- Ayarlar: değişiklik yok. Widget seçenekleri widget'ın kendi düzenleme ekranında (uzun bas > Widget'ı Düzenle).
+- Widget seçenekleri widget'ın kendi düzenleme ekranında (uzun bas > Widget'ı Düzenle).
+- Ayarlar'a yeni bölümler: **Şablonlar** (liste, düzenle, sırala), **Mesai** (izin karşılığı kuralları), **Haftalık gözden geçirme** (gün, saat, aç/kapat), **Spotlight** (aç/kapat).
+- Gün ekranı: "+" menüsünde "Şablondan ekle"; gün notunun yanında "Mesai" satırı.
+- İzin ekranı: "Mesai" kartı ve telafi izni türü.
+- Özet ekranı: kurum satırına dokunma, Özel aralık, "Kurum raporu (PDF)", "Haftayı gözden geçir".
 
 ## 7. Widget özeti (Faz 6 sonrası)
 
@@ -144,11 +231,19 @@ Selim'in iPad'i olmadığı için **iPad'de hiçbir sürüm denenmedi**. Uygulam
 6. Aylık orta boy ve büyük boyda yoğunluk noktaları.
 7. CI'a iPad simülatör ekran görüntüsü işi.
 8. Görüntülere göre gerekirse iPad düzeltmeleri ve ekstra büyük aylık widget.
-9. Sürüm 0.6.0, tek TestFlight derlemesi.
+9. AjandaCore: `QuickEntryParser` şablon sözdizimi, `OvertimeLedger`, kurum raporu toplama; testleriyle.
+10. `TaskTemplate`, `OvertimeEntry` modelleri, `LeaveType.compensatory`; **CloudKit şemasını canlıya al** (Faz 5'teki iş akışı).
+11. Şablonlar (F): ayarlar, "Şablon olarak kaydet", `/` girişi, Siri.
+12. Mesai (G): gün ekranı satırı, izin kartı, telafi izni, aylık PDF.
+13. Kurum raporu (H): özet ekranı genişletme ve PDF.
+14. Haftalık gözden geçirme (J): ekran, bildirim, akşam kapanışıyla birleşme.
+15. Spotlight ve yeni Siri komutları (I).
+16. Yedek v3.
+17. Sürüm 0.6.0, tek TestFlight derlemesi.
 
 ## 9. Test planı
 
-Klavye ve widget'lar arayüz işi olduğu için AjandaCore'a yeni birim testi eklenmez; mevcut testler (`core-tests.yml`) çalışmaya devam eder. Cihazda kontrol listesi:
+Saf mantık AjandaCore'da Linux CI'da (`core-tests.yml`) test edilir: şablon sözdizimi (`/arıza EGM yarın`), `OvertimeLedger` (saat, gün, telafi bakiyesi), kurum raporu toplama, yedek v2 > v3 dönüşümü. Klavye ve widget'lar arayüz işi, cihazda denenir. Cihazda kontrol listesi:
 
 - [ ] Gün ekranında hızlı girişe yazarken listede boş yere dokununca klavye kapanıyor, yazılan metin duruyor.
 - [ ] Listeyi kaydırınca klavye aşağı iniyor.
@@ -161,6 +256,15 @@ Klavye ve widget'lar arayüz işi olduğu için AjandaCore'a yeni birim testi ek
 - [ ] Aylık orta widget ay geçişini (ör. 29 Aralık - 18 Ocak) doğru gösteriyor.
 - [ ] Aylık widget etiket filtresiyle yalnızca o etiketin yoğunluğunu gösteriyor.
 - [ ] CI iPad ekran görüntüleri derleme çıktısında var ve açılıyor.
+- [ ] Şablondan eklenen görev adımlarıyla açılıyor; `/arıza EGM yarın` doğru gün ve kurumla ekleniyor.
+- [ ] Şablon düzenlenince önceden açılmış görevler değişmiyor.
+- [ ] Hafta sonu "çalıştım" işaretlenince saat soruluyor; mesai kartı toplamları doğru.
+- [ ] Telafi izni girilince mesai bakiyesi düşüyor, yıllık izin bakiyesi değişmiyor.
+- [ ] Kurum raporu PDF'i seçilen aralık ve kurumla doğru iş listesini veriyor.
+- [ ] Görev iPhone aramasında çıkıyor, dokununca açılıyor; görev silinince aramadan da kalkıyor; anahtar kapatılınca dizin boşalıyor.
+- [ ] "Ajan yarın ne var?" ve "kaç gün iznim kaldı?" doğru cevap veriyor.
+- [ ] Pazar akşamı tek bildirim geliyor (akşam kapanışı ayrıca gelmiyor); gözden geçirmede taşıma eski günde iz bırakıyor.
+- [ ] v2 yedek yeni sürüme yükleniyor; v3 yedek şablon ve mesai kayıtlarını taşıyor.
 - [ ] Faz 5 verisi ve iCloud eşitlemesi güncelleme sonrası kayıpsız.
 
 ## 10. Riskler ve önlemler
@@ -172,7 +276,11 @@ Klavye ve widget'lar arayüz işi olduğu için AjandaCore'a yeni birim testi ek
 | SwiftUI'nin `.keyboard` araç çubuğu sayfalarda (sheet) bazen görünmüyor (bilinen iOS hatası) | Sayfanın kendi `NavigationStack`'ine ayrıca uygulanır; olmazsa `safeAreaInset` ile kendi çubuğumuz |
 | `MonthWidget` yapılandırma türü değişince kurulu widget sıfırlanır | `kind` aynı kalır; WidgetKit bu geçişte widget'ı genelde korur, filtre "Tümü" ile başlar. Testte kontrol edilir |
 | iPad hiç denenmedi | CI ekran görüntüleri; gerekirse iPad desteği geçici kapatılır |
-| Tek toplu derleme | Faz 6 küçük ve şemasız; her adım dalda CI'dan derlenir |
+| Şema canlıya alınmadan derleme çıkarsa şablon ve mesai kayıtları eşitlenmez | 8. bölümdeki sıra (adım 10) |
+| Eski sürüm telafi iznini tanımaz | Yalnızca ekleme; iki cihaz da 0.6.0'a geçmeden telafi izni girilmez (test notu) |
+| Mesai/izin karşılığı kuralı kuruma göre değişir | Kural ayarlanabilir, varsayılanlar 11. bölümde |
+| Spotlight'ta iş bilgileri görünür | Dizin yalnızca cihazda; ayarlardan kapatılabilir |
+| Tek toplu derleme | Her adım dalda CI'dan derlenir; istenirse ara dahili TestFlight derlemesi |
 
 ## 11. Karar bekleyen konular
 
@@ -183,8 +291,14 @@ Plan aşağıdaki varsayılanlarla ilerler; Selim farklı isterse kolayca deği�
 3. Aylık widget **küçük boy eklenmez** (okunmuyor).
 4. iPad ekstra büyük aylık widget **en sona**, CI görüntüleri iyi çıkarsa yapılır.
 5. iPad ekran görüntülerinde ciddi bozukluk çıkarsa: düzeltilsin mi, yoksa iPad desteği bir sonraki faza kadar kapatılsın mı?
+6. Mesai kuralı: **1 gün izin = 8 saat**, hafta sonu/tatil çalışmasının **1 günü = 1 gün** telafi izni. Kurumda farklıysa (ör. tatil çalışması 2 gün sayılıyorsa) söylenecek.
+7. Telafi izninin bir son kullanma süresi var mı? (Varsa süre girilir, yoksa birikir.)
+8. Haftalık gözden geçirme **Pazar 20:00**, varsayılan açık.
+9. Spotlight varsayılan **açık**.
+10. Örnek şablonlar: **Arıza ziyareti, Toplantı hazırlığı, Rapor teslimi**.
 
 ## 12. Sonraki fazlara bırakılanlar
 
 - Faz 5'ten devredenler: konum tabanlı hatırlatma, Apple Watch, el yazısını göreve çevirme, paylaşılan listeler.
+- Canlı Etkinlik / Dynamic Island: istenmedi (pil). Yeniden gündeme gelmeyecek.
 - iPad'e özel iki sütunlu düzen (kenar çubuğu + gün), gerçek bir iPad'de denenebildiğinde.
