@@ -40,6 +40,8 @@ jobs:
             -project Ajan.xcodeproj -scheme Ajan \
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO | tee build.log | grep -E "error:|warning:|BUILD" || true
+          # Hataları çalışma sayfasında dosya ve satırıyla göster
+          grep -E "error:" build.log | sort -u | sed -E "s#^$PWD/##; s#^([^:]+):([0-9]+):[0-9]+: error: (.*)#::error file=\1,line=\2::\3#; t; s#^#::error::#" | head -10 || true
           grep -q "BUILD SUCCEEDED" build.log
 
   testflight:
