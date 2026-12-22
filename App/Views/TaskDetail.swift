@@ -67,6 +67,19 @@ struct TaskDetailSheet: View {
                          : "Birden fazla hatırlatma seçebilirsin.")
                 }
 
+                if item.status == .open || item.status == .waiting {
+                    Section {
+                        Toggle("Cevap bekliyorum", isOn: waitingBinding)
+                        if item.status == .waiting {
+                            DatePicker("Ne zamandan beri", selection: waitingSinceBinding, in: ...Date(), displayedComponents: .date)
+                        }
+                    } footer: {
+                        if item.status == .waiting {
+                            Text("Bu iş açık listenden çıktı. \(Prefs.waitingDays) günde bir “Cevap geldi mi?” diye hatırlatılır.")
+                        }
+                    }
+                }
+
                 Section("Etiketler") {
                     TagPicker(selection: tagsBinding, tags: tags)
                     Picker("Kurum", selection: orgBinding) {
@@ -245,6 +258,16 @@ struct TaskDetailSheet: View {
         } set: {
             item.minuteOfDay = LocalMoment(date: $0).minute
         }
+    }
+
+    private var waitingBinding: Binding<Bool> {
+        Binding { item.status == .waiting } set: { on in
+            if on { item.status = .waiting } else { AgendaOps.answerArrived(item) }
+        }
+    }
+
+    private var waitingSinceBinding: Binding<Date> {
+        Binding { item.waitingSince.noonDate } set: { item.waitingSinceISO = CivilDate(date: $0).iso }
     }
 
     private var tagsBinding: Binding<[String]> {

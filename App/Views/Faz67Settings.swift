@@ -143,7 +143,7 @@ struct WorkSettingsView: View {
             Section {
                 Toggle("Gün ekranında kişisel kayıtlar", isOn: $personalStrip)
             } footer: {
-                Text("Doğum günü, fatura ve araç tarihleri o günün üstünde görünür.")
+                Text("Doğum günü, fatura, araç tarihleri ve cihaz garanti/bakım bitişleri o günün üstünde görünür.")
             }
         }
         .keyboardDone()

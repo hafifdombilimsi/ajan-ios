@@ -19,7 +19,12 @@ extension AjanBackup {
         }
         struct Contact: Codable { var uid, orgShortName, name, role, phone, email, note: String; var order: Int }
         struct Site: Codable { var uid, orgShortName, name, address, note: String; var latitude, longitude: Double? }
-        struct Asset: Codable { var uid, orgShortName, kindRaw, name, identifier, detail: String; var siteUID: String? }
+        struct Asset: Codable {
+            var uid, orgShortName, kindRaw, name, identifier, detail: String
+            var siteUID: String?
+            // Faz 8; eski yedeklerde yok
+            var warrantyEndISO, maintenanceEndISO, expiryReminders: String?
+        }
         struct Note: Codable { var uid, orgShortName, text: String; var isSecret: Bool }
         struct Log: Codable {
             var uid, itemUID, dayISO, summary, materials, assetUIDs: String
@@ -91,7 +96,8 @@ extension AjanBackup {
             }
             v.assets = try context.fetch(FetchDescriptor<OrgAsset>()).map {
                 Asset(uid: $0.uid, orgShortName: $0.orgShortName, kindRaw: $0.kindRaw, name: $0.name,
-                      identifier: $0.identifier, detail: $0.detail, siteUID: $0.siteUID)
+                      identifier: $0.identifier, detail: $0.detail, siteUID: $0.siteUID, warrantyEndISO: $0.warrantyEndISO,
+                      maintenanceEndISO: $0.maintenanceEndISO, expiryReminders: $0.expiryReminders)
             }
             v.notes = try context.fetch(FetchDescriptor<OrgNote>()).map {
                 Note(uid: $0.uid, orgShortName: $0.orgShortName, text: $0.text, isSecret: $0.isSecret)
@@ -178,6 +184,8 @@ extension AjanBackup {
             for a in assets where !t5.contains(a.uid) {
                 let m = OrgAsset(org: a.orgShortName, name: a.name, kind: a.kindRaw)
                 m.uid = a.uid; m.identifier = a.identifier; m.detail = a.detail; m.siteUID = a.siteUID
+                m.warrantyEndISO = a.warrantyEndISO; m.maintenanceEndISO = a.maintenanceEndISO
+                m.expiryReminders = a.expiryReminders ?? "30,7"
                 context.insert(m); added += 1
             }
             let t6 = try uids(OrgNote.self) { $0.uid }

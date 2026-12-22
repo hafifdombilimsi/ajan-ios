@@ -10,7 +10,8 @@ Ortam: ASC_KEY_PATH, ASC_KEY_ID_CLEAN, ASC_ISSUER_ID_CLEAN, RUNNER_TEMP, GITHUB_
 import base64, json, os, pathlib, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 import jwt
 
-BUNDLES = {"com.hafifdombilimsi.ajan": "APP", "com.hafifdombilimsi.ajan.widgets": "WIDGET"}
+BUNDLES = {"com.hafifdombilimsi.ajan": "APP", "com.hafifdombilimsi.ajan.widgets": "WIDGET",
+           "com.hafifdombilimsi.ajan.share": "SHARE"}
 TMP = pathlib.Path(os.environ["RUNNER_TEMP"]) / "signing"
 RUN = os.environ.get("GITHUB_RUN_ID", "local")
 

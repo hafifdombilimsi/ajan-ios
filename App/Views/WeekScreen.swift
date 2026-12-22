@@ -159,7 +159,7 @@ struct WeekContent: View {
                         Divider()
                         ForEach(items(on: day)) { item in
                             HStack(alignment: .top, spacing: 3) {
-                                Image(systemName: item.status == .done ? "checkmark" : "circle")
+                                Image(systemName: item.status == .done ? "checkmark" : (item.status == .waiting ? "hourglass" : "circle"))
                                     .font(.system(size: 8, weight: .bold)).padding(.top, 4)
                                 Text(item.title)
                                     .font(.caption2)
@@ -191,7 +191,7 @@ struct CompactItemRow: View {
                 AppGroup.reloadWidgets()
                 NotificationScheduler.scheduleRebuild()
             } label: {
-                Image(systemName: item.status == .done ? "checkmark.circle.fill" : "circle")
+                Image(systemName: item.status == .done ? "checkmark.circle.fill" : (item.status == .waiting ? "hourglass" : "circle"))
                     .foregroundStyle(item.status == .done ? Color.accentColor : .secondary)
             }
             .buttonStyle(.plain)

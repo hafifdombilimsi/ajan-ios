@@ -7,11 +7,32 @@ import AjandaCore
 
 struct OrgsScreen: View {
     @Query(sort: [SortDescriptor(\OrgEntry.createdAt)]) private var orgs: [OrgEntry]
+    @Query private var assets: [OrgAsset]
+
+    /// Önümüzdeki 90 günde bitecek garanti ve bakımlar
+    private var expiring: [(asset: OrgAsset, day: CivilDate)] {
+        let today = CivilDate.today(), end = today.adding(days: 90)
+        return assets.compactMap { a in
+            a.expiries.first { $0.day >= today && $0.day <= end }.map { (asset: a, day: $0.day) }
+        }
+        .sorted { $0.day < $1.day }
+    }
 
     var body: some View {
+        let soon = expiring
         List {
             if orgs.isEmpty {
                 Text("Henüz kurum yok. Ayarlar > Kurumlar'dan ekleyebilirsin.").foregroundStyle(.secondary)
+            }
+            if !soon.isEmpty {
+                Section("90 gün içinde biten garanti ve bakımlar") {
+                    ForEach(soon, id: \.asset.uid) { e in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(e.asset.orgShortName) · \(e.asset.name)")
+                            AssetExpiryLabels(asset: e.asset)
+                        }
+                    }
+                }
             }
             ForEach(orgs) { o in
                 NavigationLink { OrgFileView(org: o) } label: {
@@ -107,12 +128,13 @@ struct OrgFileView: View {
                             Text(a.name).foregroundStyle(.primary)
                             Text([a.identifier, sites.first { $0.uid == a.siteUID }?.name ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
                                 .font(.caption).foregroundStyle(.secondary)
+                            AssetExpiryLabels(asset: a)
                         }
                     }
                 }
                 .onDelete { idx in idx.map { assets[$0] }.forEach { context.delete($0) } }
             } header: {
-                header("Cihaz / demirbaş", .asset)
+                header("Cihaz ve devreler", .asset)
             }
 
             Section {
@@ -323,9 +345,13 @@ struct OrgAssetEditor: View {
     @State private var identifier = ""
     @State private var detail = ""
     @State private var siteUID = ""
+    @State private var kind = AssetKind.device
+    @State private var warrantyEnd: Date?
+    @State private var maintenanceEnd: Date?
+    @State private var reminders: Set<Int> = [30, 7]
 
     var body: some View {
-        SimpleEditor(title: asset == nil ? "Yeni cihaz" : "Cihaz", canSave: !name.trimmingCharacters(in: .whitespaces).isEmpty) {
+        SimpleEditor(title: asset == nil ? "Yeni cihaz / devre" : kind.title, canSave: !name.trimmingCharacters(in: .whitespaces).isEmpty) {
             let a = asset ?? {
                 let n = OrgAsset(org: org, name: "", kind: "device")
                 context.insert(n)
@@ -335,10 +361,17 @@ struct OrgAssetEditor: View {
             a.identifier = identifier
             a.detail = detail
             a.siteUID = siteUID.isEmpty ? nil : siteUID
-            try? context.save()
+            a.kindRaw = kind.rawValue
+            a.warrantyEndISO = warrantyEnd.map { CivilDate(date: $0).iso }
+            a.maintenanceEndISO = maintenanceEnd.map { CivilDate(date: $0).iso }
+            a.expiryReminders = reminders.sorted(by: >).map(String.init).joined(separator: ",")
+            PersonalOps.finish(context)
         } content: {
+            Picker("Tür", selection: $kind) {
+                ForEach(AssetKind.allCases) { Text($0.title).tag($0) }
+            }
             TextField("Ad (ör. Yazıcı 2. kat)", text: $name)
-            TextField("Seri no / IP / demirbaş no", text: $identifier).textInputAutocapitalization(.never)
+            TextField("Seri no / devre no / IP", text: $identifier).textInputAutocapitalization(.never)
             if !sites.isEmpty {
                 Picker("Yerleşke", selection: $siteUID) {
                     Text("Yok").tag("")
@@ -346,10 +379,27 @@ struct OrgAssetEditor: View {
                 }
             }
             TextField("Açıklama", text: $detail, axis: .vertical)
+            Section("Bitiş tarihleri") {
+                OptionalDateRow(title: "Garanti", date: $warrantyEnd)
+                OptionalDateRow(title: "Bakım anlaşması", date: $maintenanceEnd)
+            }
+            if warrantyEnd != nil || maintenanceEnd != nil {
+                Section("Hatırlat") {
+                    ForEach([30, 14, 7, 1], id: \.self) { d in
+                        Toggle("\(d) gün önce", isOn: Binding { reminders.contains(d) } set: { on in
+                            if on { reminders.insert(d) } else { reminders.remove(d) }
+                        })
+                    }
+                }
+            }
         }
         .onAppear {
             guard let a = asset else { return }
             name = a.name; identifier = a.identifier; detail = a.detail; siteUID = a.siteUID ?? ""
+            kind = AssetKind(rawValue: a.kindRaw) ?? .other
+            warrantyEnd = a.warrantyEndISO.flatMap { CivilDate(iso: $0) }?.noonDate
+            maintenanceEnd = a.maintenanceEndISO.flatMap { CivilDate(iso: $0) }?.noonDate
+            reminders = Set(a.expiryReminderDays)
         }
     }
 }

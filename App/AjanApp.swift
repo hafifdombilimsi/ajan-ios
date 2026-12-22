@@ -39,7 +39,7 @@ final class Navigator {
     /// Özet sekmesinde açılacak araç
     var summaryDestination: SummaryDestination?
 
-    enum SummaryDestination: Hashable { case report, personal, expenses, orgs }
+    enum SummaryDestination: Hashable { case report, personal, expenses, orgs, waiting, year }
 
     func open(_ day: CivilDate) {
         selectedDay = day
@@ -81,6 +81,12 @@ final class Navigator {
         case "orgs":
             selectedTab = .summary
             summaryDestination = .orgs
+        case "waiting":
+            selectedTab = .summary
+            summaryDestination = .waiting
+        case "year":
+            selectedTab = .summary
+            summaryDestination = .year
         default:
             break
         }

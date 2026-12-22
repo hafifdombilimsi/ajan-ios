@@ -15,6 +15,7 @@ enum NotificationScheduler {
         static let leave = "LEAVE"
         static let weekly = "WEEKLY"
         static let personal = "PERSONAL"
+        static let waiting = "WAITING"
     }
 
     enum Action {
@@ -25,6 +26,7 @@ enum NotificationScheduler {
         static let carryToToday = "CARRY_TODAY"
         static let carryToTomorrow = "CARRY_TOMORROW"
         static let review = "REVIEW"
+        static let answered = "ANSWERED"
     }
 
     static var center: UNUserNotificationCenter { .current() }
@@ -62,7 +64,13 @@ enum NotificationScheduler {
                                  icon: UNNotificationActionIcon(systemImageName: "calendar.badge.checkmark")),
         ], intentIdentifiers: [], options: [])
         let personal = UNNotificationCategory(identifier: Category.personal, actions: [], intentIdentifiers: [], options: [])
-        center.setNotificationCategories([task, morning, evening, leave, weekly, personal])
+        let waiting = UNNotificationCategory(identifier: Category.waiting, actions: [
+            UNNotificationAction(identifier: Action.answered, title: "Cevap geldi", options: [],
+                                 icon: UNNotificationActionIcon(systemImageName: "envelope.open")),
+            UNNotificationAction(identifier: Action.done, title: "Tamamla", options: [],
+                                 icon: UNNotificationActionIcon(systemImageName: "checkmark.circle")),
+        ], intentIdentifiers: [], options: [])
+        center.setNotificationCategories([task, morning, evening, leave, weekly, personal, waiting])
     }
 
     static func isAuthorized() async -> Bool {
@@ -128,6 +136,9 @@ enum NotificationScheduler {
             case .task, .snooze:
                 content.title = "Ajan hatırlatma"
                 content.body = "Bir görevin zamanı geldi. Ayrıntı için dokun."
+            case .waiting:
+                content.title = "Cevap beklenen iş"
+                content.body = "Ayrıntı için dokun."
             case .morning, .evening, .weekly:
                 content.body = "Ayrıntı için dokun."
             default:
@@ -146,6 +157,7 @@ enum NotificationScheduler {
         case .leave: content.categoryIdentifier = Category.leave
         case .weekly: content.categoryIdentifier = Category.weekly
         case .personal: content.categoryIdentifier = Category.personal
+        case .waiting: content.categoryIdentifier = Category.waiting
         }
         if let f = n.filterKey, !f.isEmpty { content.filterCriteria = f }
         if n.kind == .morning || n.kind == .evening { content.relevanceScore = 0.8 }
@@ -164,13 +176,7 @@ enum NotificationScheduler {
         let open = ItemStatus.open.rawValue
         let items = ((try? context.fetch(FetchDescriptor<AgendaItem>(predicate: #Predicate { $0.statusRaw == open }))) ?? [])
             .filter { $0.dayISO >= fromISO && $0.dayISO <= toISO }
-        let tasks = items.compactMap { item -> PlannerTask? in
-            let snooze = item.snoozedUntil.map { LocalMoment(date: $0) }
-            guard !item.reminderOffsets.isEmpty || snooze != nil else { return nil }
-            return PlannerTask(uid: item.uid, title: item.title, day: item.day, minuteOfDay: item.minuteOfDay,
-                               offsets: item.offsets, snoozedUntil: snooze, context: item.orgShortName,
-                               filterKey: item.tagUIDs.isEmpty ? nil : item.tagUIDs, priority: item.priority)
-        }
+        let tasks = items.compactMap(plannerTask)
 
         var digests: [PlannedNotification] = []
         let byDay = Dictionary(grouping: items, by: \.dayISO)
@@ -244,9 +250,48 @@ enum NotificationScheduler {
         let leave = leaveNotifications(context: context, calendar: calendar, now: now)
             + personalAdvance(context: context, calendar: calendar, now: now)
             + reportNotice(calendar: calendar, now: now)
+            + waitingNotifications(AgendaOps.waiting(context: context), calendar: calendar, now: now)
         let planner = NotificationPlanner(untimedMinute: Prefs.untimedMinute, eveningMinute: Prefs.eveningMinute,
                                           limit: 64 - digests.count - leave.count)
         return planner.plan(tasks: tasks, now: now) + digests + leave
+    }
+
+    private static func plannerTask(_ item: AgendaItem) -> PlannerTask? {
+        let snooze = item.snoozedUntil.map { LocalMoment(date: $0) }
+        guard !item.reminderOffsets.isEmpty || snooze != nil else { return nil }
+        return PlannerTask(uid: item.uid, title: item.title, day: item.day, minuteOfDay: item.minuteOfDay,
+                           offsets: item.offsets, snoozedUntil: snooze, context: item.orgShortName,
+                           filterKey: item.tagUIDs.isEmpty ? nil : item.tagUIDs, priority: item.priority)
+    }
+
+    /// Cevap bekleyen her iş için sıradaki "cevap geldi mi?" hatırlatması; cevap gelmedikçe her planda yenilenir.
+    static func waitingNotifications(_ items: [AgendaItem], calendar: WorkCalendar, now: LocalMoment) -> [PlannedNotification] {
+        let every = Prefs.waitingDays
+        let list = items.map { item -> PlannedNotification in
+            let since = item.waitingSince
+            let at = WaitingPlanner.nextReminder(since: since, every: every, minute: Prefs.untimedMinute, now: now, calendar: calendar)
+            let who = [item.orgShortName ?? "", item.contactName].filter { !$0.isEmpty }
+            let body = (who + ["\(since.days(to: at.day)) gündür cevap bekliyorsun"]).joined(separator: " · ")
+            return PlannedNotification(id: "waiting-\(item.uid)", kind: .waiting, at: at, title: "Cevap geldi mi? \(item.title)",
+                                       body: body, itemUID: item.uid, filterKey: item.tagUIDs.isEmpty ? nil : item.tagUIDs)
+        }
+        return Array(list.sorted { $0.at < $1.at }.prefix(10))
+    }
+
+    /// Yalnızca bu görevin bildirimlerini ekler. Paylaşım eklentisi tam planı kuramaz (takvim
+    /// etkinliklerini göremez); uygulama açılınca plan baştan kurulur.
+    static func addItem(_ item: AgendaItem, context: ModelContext) async {
+        guard Prefs.notificationsOnDevice else { return }
+        guard await isAuthorized() else { return }
+        let now = LocalMoment(date: .now)
+        var plan: [PlannedNotification] = []
+        if item.status == .waiting {
+            plan = waitingNotifications([item], calendar: AjanCalendar.make(context: context), now: now)
+        } else if let task = plannerTask(item) {
+            plan = NotificationPlanner(untimedMinute: Prefs.untimedMinute, eveningMinute: Prefs.eveningMinute)
+                .plan(tasks: [task], now: now)
+        }
+        for n in plan { try? await center.add(request(for: n)) }
     }
 
     /// Bugünden itibaren 7 gün içinde gözden geçirme günü.
@@ -282,12 +327,28 @@ enum NotificationScheduler {
                                uniquingKeysWith: { a, _ in a })
         let vdates = Dictionary(((try? context.fetch(FetchDescriptor<VehicleDate>())) ?? []).map { ($0.uid, $0) },
                                 uniquingKeysWith: { a, _ in a })
+        let assets = Dictionary(((try? context.fetch(FetchDescriptor<OrgAsset>())) ?? []).map { ($0.uid, $0) },
+                                uniquingKeysWith: { a, _ in a })
+        // Aynı kurumda aynı gün biten cihazlar tek bildirimde toplanır
+        var expiring: [String: (at: LocalMoment, before: Int, day: CivilDate, org: String, titles: [String], names: [String])] = [:]
         for e in events where !e.autoPay {
             let before: [Int]
             switch e.kind {
             case .date: before = [dates[e.refUID]?.remindDaysBefore ?? 0]
             case .bill: before = [bills[e.refUID]?.remindDaysBefore ?? 0]
             case .vehicle: before = vdates[e.refUID]?.reminderDays ?? []
+            case .asset:
+                guard let a = assets[e.refUID] else { continue }
+                for n in a.expiryReminderDays where n > 0 {
+                    let at = LocalMoment(day: e.day.adding(days: -n), minute: minute)
+                    guard at > now else { continue }
+                    let key = "\(a.orgShortName)-\(e.day.iso)-\(n)"
+                    var group = expiring[key] ?? (at, n, e.day, a.orgShortName, [], [])
+                    group.titles.append(e.title)
+                    if !group.names.contains(a.name) { group.names.append(a.name) }
+                    expiring[key] = group
+                }
+                continue
             }
             for n in before where n > 0 {
                 let at = LocalMoment(day: e.day.adding(days: -n), minute: minute)
@@ -295,6 +356,14 @@ enum NotificationScheduler {
                 out.append(PlannedNotification(id: "advance-\(e.id)-\(n)", kind: .personal, at: at,
                                                title: e.title, body: "\(n) gün sonra · \(e.day.shortTurkish) \(e.day.weekday.turkishName)"))
             }
+        }
+        for (key, g) in expiring {
+            let when = "\(g.before) gün sonra · \(g.day.shortTurkish) \(g.day.weekday.turkishName)"
+            let single = g.titles.count == 1
+            out.append(PlannedNotification(
+                id: "advance-asset-\(key)", kind: .personal, at: g.at,
+                title: single ? g.titles[0] : "\(g.org) · \(g.titles.count) garanti / bakım bitiyor",
+                body: single ? when : when + " · " + g.names.prefix(3).joined(separator: ", ") + (g.names.count > 3 ? "…" : "")))
         }
         return Array(out.sorted { $0.at < $1.at }.prefix(8))
     }

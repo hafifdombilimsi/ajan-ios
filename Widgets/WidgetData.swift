@@ -66,7 +66,7 @@ enum WidgetData {
         }
         return days.map { day in
             let list = items
-                .filter { $0.dayISO == day.iso && $0.status != .moved && $0.status != .cancelled }
+                .filter { $0.dayISO == day.iso && $0.status != .moved && $0.status != .cancelled && $0.status != .waiting }
                 .filter { filter?.allows($0) ?? true }
                 .sorted { a, b in
                     switch (a.minuteOfDay, b.minuteOfDay) {

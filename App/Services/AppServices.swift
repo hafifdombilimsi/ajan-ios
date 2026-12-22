@@ -40,6 +40,8 @@ enum NotificationActions {
         switch action {
         case A.done:
             if let uid, let item = AgendaOps.item(uid: uid, context: context) { item.status = .done }
+        case A.answered:
+            if let uid, let item = AgendaOps.item(uid: uid, context: context) { AgendaOps.answerArrived(item) }
         case A.snoozeShort, A.snoozeLong:
             let minutes = action == A.snoozeShort ? Prefs.snoozeShort : Prefs.snoozeLong
             if let uid, let item = AgendaOps.item(uid: uid, context: context) {
@@ -62,6 +64,8 @@ enum NotificationActions {
                 DeepLinkInbox.shared.url = URL(string: "ajan://review")
             } else if kind == "weekly" {
                 DeepLinkInbox.shared.url = URL(string: "ajan://weekly")
+            } else if kind == "waiting" {
+                DeepLinkInbox.shared.url = URL(string: "ajan://waiting")
             } else if kind == "report" {
                 DeepLinkInbox.shared.url = URL(string: "ajan://report")
             } else if let dayISO {

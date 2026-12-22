@@ -145,6 +145,8 @@ struct SummaryScreen: View {
 
                     card("Araçlar") {
                         toolRow("Haftayı gözden geçir", "calendar.badge.checkmark") { reviewing = true }
+                        toolLink("Cevap bekleyenler", "hourglass") { WaitingScreen() }
+                        toolLink("Yıl özeti (PDF)", "calendar.badge.clock") { YearSummaryView() }
                         toolLink("Faaliyet raporu", "doc.text.magnifyingglass") { ActivityReportView() }
                         toolLink("Masraflar ve harcırah", "turkishlirasign.circle") { ExpensesScreen() }
                         toolLink("Mesai kayıtları", "clock.badge.checkmark") { OvertimeListView() }
@@ -173,6 +175,8 @@ struct SummaryScreen: View {
                 case .personal: PersonalScreen()
                 case .expenses: ExpensesScreen()
                 case .orgs: OrgsScreen()
+                case .waiting: WaitingScreen()
+                case .year: YearSummaryView()
                 case .none: EmptyView()
                 }
             }

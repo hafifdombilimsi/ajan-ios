@@ -11,7 +11,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.7.0"
+    MARKETING_VERSION: "0.8.0"
     CURRENT_PROJECT_VERSION: "1"
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: ${APPLE_TEAM_ID}
@@ -32,6 +32,7 @@ targets:
     dependencies:
       - package: AjandaCore
       - target: AjanWidgets
+      - target: AjanShare
       - sdk: CloudKit.framework
     info:
       path: App/Info.plist
@@ -104,11 +105,46 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.hafifdombilimsi.ajan.widgets
         PROVISIONING_PROFILE_SPECIFIER: ${WIDGET_PROFILE_NAME}
 
+  # Paylaş menüsünden görev (metin ve bağlantı)
+  AjanShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Share
+      - path: Shared
+        excludes: [Intents.swift]
+    dependencies:
+      - package: AjandaCore
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    info:
+      path: Share/Info.plist
+      properties:
+        CFBundleDisplayName: Ajan
+        CFBundleDevelopmentRegion: tr
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+    entitlements:
+      path: Share/AjanShare.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.hafifdombilimsi.ajan
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.hafifdombilimsi.ajan.share
+        PROVISIONING_PROFILE_SPECIFIER: ${SHARE_PROFILE_NAME}
+
 schemes:
   Ajan:
     build:
       targets:
         Ajan: all
         AjanWidgets: all
+        AjanShare: all
     archive:
       config: Release

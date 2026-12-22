@@ -132,6 +132,8 @@ struct PersonalEventRow: View {
                 }
             case .vehicle:
                 Button("Yapıldı") { doneVehicle() }.buttonStyle(.bordered).controlSize(.small)
+            case .asset:
+                EmptyView()
             }
         }
     }
