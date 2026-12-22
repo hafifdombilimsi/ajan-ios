@@ -54,6 +54,8 @@ struct DayPage: View {
     @Query private var bills: [Bill]
     @Query private var billPayments: [BillPayment]
     @Query private var vehicleDates: [VehicleDate]
+    @Query private var orgAssets: [OrgAsset]
+    @Query(filter: #Predicate<AgendaItem> { $0.statusRaw == "waiting" }) private var waiting: [AgendaItem]
     @AppStorage(SettingsKey.personalStrip, store: AppGroup.defaults) private var personalStrip = true
     @AppStorage(SettingsKey.calendarEnabled, store: AppGroup.defaults) private var calendarEnabled = false
     @AppStorage(SettingsKey.waterGoal, store: AppGroup.defaults) private var waterGoal = 7
@@ -147,7 +149,7 @@ struct DayPage: View {
         let prog = progress
         let tagMap = Dictionary(tags.map { ($0.uid, $0) }, uniquingKeysWith: { a, _ in a })
         let cal = calendar
-        let _ = (personalDates.count, bills.count, billPayments.count, vehicleDates.count)
+        let _ = (personalDates.count, bills.count, billPayments.count, vehicleDates.count, orgAssets.count)
         let personal = personalStrip ? PersonalAgenda.events(from: day, through: day, context: context, calendar: cal) : []
         let workedToday = worked.contains { $0.dayISO == day.iso }
         List {
@@ -195,6 +197,10 @@ struct DayPage: View {
                         handleMissed(item, action)
                     }
                 }
+            }
+
+            if day == .today(), !waiting.isEmpty {
+                Section { WaitingLinkRow(items: waiting) }
             }
 
             if !tags.isEmpty {
@@ -590,10 +596,12 @@ struct ItemRow: View {
         }
         .swipeActions(edge: .leading) {
             Button("Yarına taşı", systemImage: "arrow.right") { move(to: item.day.adding(days: 1)) }.tint(.orange)
+            waitingButton.tint(.indigo)
         }
         .contextMenu {
             Button("Ayrıntılar", systemImage: "info.circle") { onOpen?() }
             Button("Yarına taşı", systemImage: "arrow.right") { move(to: item.day.adding(days: 1)) }
+            waitingButton
             Button("Pazartesiye taşı", systemImage: "calendar") { move(to: item.day.startOfWeek.adding(days: 7)) }
             Menu("Öncelik", systemImage: "exclamationmark") {
                 Button("Yok") { item.priority = 0 }
@@ -606,6 +614,15 @@ struct ItemRow: View {
                 AgendaOps.delete(item, context: context)
                 NotificationScheduler.scheduleRebuild()
             }
+        }
+    }
+
+    @ViewBuilder
+    private var waitingButton: some View {
+        if item.status == .waiting {
+            Button("Cevap geldi", systemImage: "envelope.open") { WaitingActions.answered(item, context: context) }
+        } else if item.status == .open {
+            Button("Cevap bekliyorum", systemImage: "hourglass") { WaitingActions.start(item, context: context) }
         }
     }
 
@@ -635,6 +652,9 @@ struct ItemRow: View {
                 Text("\(item.carriedCount) kez taşındı").foregroundStyle(.orange)
             }
             if item.status == .moved { Text("ertelendi") }
+            if item.status == .waiting {
+                Text("\(WaitingPlanner.durationText(since: item.waitingSince, today: .today())) cevap bekliyor").foregroundStyle(.indigo)
+            }
             if let conflict, item.status == .open {
                 Label(conflict, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).lineLimit(1)
             }
@@ -649,6 +669,7 @@ struct ItemRow: View {
         case .done: "checkmark.circle.fill"
         case .moved: "arrow.right.circle"
         case .cancelled: "xmark.circle"
+        case .waiting: "hourglass"
         }
     }
 

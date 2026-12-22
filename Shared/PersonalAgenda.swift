@@ -67,9 +67,9 @@ enum BillCategory: String, CaseIterable, Identifiable {
     var isSubscription: Bool { self == .subscription }
 }
 
-/// Gün şeridinde görünen kişisel kayıt (doğum günü, fatura, araç tarihi).
+/// Gün şeridinde görünen kayıt (doğum günü, fatura, araç tarihi, cihaz garantisi).
 struct PersonalEvent: Hashable, Identifiable {
-    enum Kind: String { case date, bill, vehicle }
+    enum Kind: String { case date, bill, vehicle, asset }
 
     var kind: Kind
     var refUID: String
@@ -80,7 +80,9 @@ struct PersonalEvent: Hashable, Identifiable {
     var overdue = false
     var phone = ""
     var autoPay = false
-    var id: String { "\(kind.rawValue)-\(refUID)-\(day.iso)" }
+    /// Yalnızca cihaz bitişlerinde: garanti mi bakım mı
+    var assetExpiry: AssetExpiryKind?
+    var id: String { "\(kind.rawValue)-\(refUID)\(assetExpiry?.rawValue ?? "")-\(day.iso)" }
 }
 
 enum PersonalAgenda {
@@ -142,6 +144,15 @@ enum PersonalAgenda {
                 out.append(PersonalEvent(kind: .vehicle, refUID: v.uid, day: today,
                                          title: "\(name) · \(v.kind.title) gecikti (\(v.due.shortTurkish))",
                                          symbol: v.kind.symbol, colorHex: "#D1335B", overdue: true))
+            }
+        }
+
+        // Kurum cihaz ve devrelerinin garanti / bakım bitişleri
+        for a in (try? context.fetch(FetchDescriptor<OrgAsset>())) ?? [] {
+            for e in a.expiries where e.day >= from && e.day <= through {
+                out.append(PersonalEvent(kind: .asset, refUID: a.uid, day: e.day,
+                                         title: "\(a.orgShortName) · \(a.name) · \(e.kind.title) bitiyor",
+                                         symbol: "shield.lefthalf.filled", colorHex: "#5C6B7A", assetExpiry: e.kind))
             }
         }
         return out.sorted { ($0.day, $0.overdue ? 0 : 1, $0.title) < ($1.day, $1.overdue ? 0 : 1, $1.title) }

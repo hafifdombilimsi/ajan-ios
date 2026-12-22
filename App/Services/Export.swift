@@ -171,6 +171,8 @@ struct AjanBackup: Codable {
         var address: String?
         var latitude: Double?
         var longitude: Double?
+        // Faz 8
+        var waitingSinceISO: String?
     }
     struct TagDTO: Codable { var uid, name, colorHex, symbol: String; var order: Int }
     struct SubDTO: Codable { var uid, parentUID, title: String; var done: Bool; var order: Int }
@@ -224,7 +226,7 @@ struct AjanBackup: Codable {
                      detail: $0.detail, priority: $0.priority, reminderOffsets: $0.reminderOffsets, tagUIDs: $0.tagUIDs,
                      seriesUID: $0.seriesUID, completedAt: $0.completedAt, carriedCount: $0.carriedCount,
                      contactName: $0.contactName, contactPhone: $0.contactPhone, contactEmail: $0.contactEmail,
-                     address: $0.address, latitude: $0.latitude, longitude: $0.longitude)
+                     address: $0.address, latitude: $0.latitude, longitude: $0.longitude, waitingSinceISO: $0.waitingSinceISO)
             },
             notes: try context.fetch(FetchDescriptor<DayNote>()).map { Note(dayISO: $0.dayISO, text: $0.text, water: $0.water) },
             leaves: try context.fetch(FetchDescriptor<LeaveEntry>()).map {
@@ -292,6 +294,7 @@ struct AjanBackup: Codable {
             item.address = i.address ?? ""
             item.latitude = i.latitude
             item.longitude = i.longitude
+            item.waitingSinceISO = i.waitingSinceISO
             context.insert(item)
             added += 1
         }

@@ -1,7 +1,10 @@
 # iCloud (CloudKit) şemasını geliştirme ortamına yükler. Canlıya alma CloudKit Console'dan tek tıkla yapılır.
 name: CloudKit şeması
+# Şema dosyası değişince kendiliğinden, istenirse elle çalışır.
 on:
   workflow_dispatch:
+  push:
+    paths: ["ci/cloudkit/schema.ckdb", ".github/workflows/cloudkit.yml"]
 jobs:
   schema:
     runs-on: xcode-27

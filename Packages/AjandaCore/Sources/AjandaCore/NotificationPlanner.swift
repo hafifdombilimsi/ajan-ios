@@ -29,7 +29,7 @@ public struct PlannerTask: Sendable, Hashable {
 }
 
 public struct PlannedNotification: Sendable, Hashable, Identifiable {
-    public enum Kind: String, Sendable { case task, snooze, morning, evening, leave, weekly, personal }
+    public enum Kind: String, Sendable { case task, snooze, morning, evening, leave, weekly, personal, waiting }
 
     public var id: String
     public var kind: Kind

@@ -60,6 +60,22 @@ enum AgendaOps {
         item.status = item.status == .done ? .open : .done
     }
 
+    /// Beklenen cevap geldi: iş yeniden açılır. Günü geçmişse bugüne alınır, geldiği gün iz olarak kalır.
+    static func answerArrived(_ item: AgendaItem, today: CivilDate = .today()) {
+        item.status = .open
+        guard item.day < today else { return }
+        item.movedFromISO = item.dayISO
+        item.dayISO = today.iso
+        // Serinin bugünkü göreviyle aynı güne düşüp çift sayılmasın
+        item.seriesUID = nil
+    }
+
+    static func waiting(context: ModelContext) -> [AgendaItem] {
+        let raw = ItemStatus.waiting.rawValue
+        return ((try? context.fetch(FetchDescriptor<AgendaItem>(predicate: #Predicate { $0.statusRaw == raw }))) ?? [])
+            .sorted { ($0.waitingSince, $0.createdAt) < ($1.waitingSince, $1.createdAt) }
+    }
+
     // MARK: Oluşturma
 
     /// Doğal dil girişinden görev(ler) oluşturur. Tekrar varsa seri açılır ve ilk günler üretilir.

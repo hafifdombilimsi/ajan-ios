@@ -68,6 +68,9 @@ enum SettingsKey {
     static let personalReminderMinute = "personal.minute"
     static let activityReportNotice = "worklog.monthlyNotice"
     static let widgetShowAmounts = "widget.amounts"
+
+    // Faz 8
+    static let waitingDays = "waiting.days"
 }
 
 enum WorkLogPrompt: String, CaseIterable, Identifiable {
@@ -144,6 +147,8 @@ enum Prefs {
     static var personalReminderMinute: Int { int(SettingsKey.personalReminderMinute, 9 * 60) }
     static var activityReportNotice: Bool { bool(SettingsKey.activityReportNotice, true) }
     static var widgetShowAmounts: Bool { bool(SettingsKey.widgetShowAmounts, true) }
+    /// Cevap bekleyen iş kaç günde bir hatırlatılsın
+    static var waitingDays: Int { max(1, int(SettingsKey.waitingDays, 3)) }
 
     /// Aktif odak filtresi: gösterilecek etiketler (nil = filtre yok)
     static var focusFilter: TagFilter? {

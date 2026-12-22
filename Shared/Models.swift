@@ -46,6 +46,10 @@ final class AgendaItem {
     var latitude: Double?
     var longitude: Double?
 
+    // Faz 8
+    /// "Cevap bekliyorum" durumundaysa beklemenin başladığı gün
+    var waitingSinceISO: String?
+
     init(title: String, day: CivilDate, minuteOfDay: Int? = nil, orgShortName: String? = nil, order: Int = 0) {
         self.title = title
         self.dayISO = day.iso
@@ -60,6 +64,7 @@ final class AgendaItem {
             statusRaw = newValue.rawValue
             completedAt = newValue == .done ? (completedAt ?? Date()) : nil
             if newValue != .open { snoozedUntil = nil }
+            waitingSinceISO = newValue == .waiting ? (waitingSinceISO ?? CivilDate.today().iso) : nil
         }
     }
 
@@ -81,6 +86,8 @@ final class AgendaItem {
 
     var day: CivilDate { CivilDate(iso: dayISO) ?? .today() }
 
+    var waitingSince: CivilDate { waitingSinceISO.flatMap { CivilDate(iso: $0) } ?? day }
+
     var timeText: String? {
         guard let m = minuteOfDay else { return nil }
         return String(format: "%02d:%02d", m / 60, m % 60)
@@ -89,6 +96,8 @@ final class AgendaItem {
 
 enum ItemStatus: String, Codable, CaseIterable {
     case open, done, moved, cancelled
+    /// Karşı taraftan dönüş bekleniyor: açık listeye, taşımaya ve özetlere girmez, ayrı listede durur
+    case waiting
 
     var title: String {
         switch self {
@@ -96,6 +105,7 @@ enum ItemStatus: String, Codable, CaseIterable {
         case .done: "Tamamlandı"
         case .moved: "Taşındı"
         case .cancelled: "İptal"
+        case .waiting: "Cevap bekliyor"
         }
     }
 }
@@ -449,10 +459,47 @@ final class OrgAsset {
     var detail: String = ""
     var createdAt: Date = Date()
 
+    // Faz 8
+    var warrantyEndISO: String?
+    /// Bakım anlaşmasının bitişi
+    var maintenanceEndISO: String?
+    /// "30,7" gün önce
+    var expiryReminders: String = "30,7"
+
     init(org: String, name: String, kind: String) {
         self.orgShortName = org
         self.name = name
         self.kindRaw = kind
+    }
+
+    var expiryReminderDays: [Int] { expiryReminders.split(separator: ",").compactMap { Int($0) } }
+
+    /// Girilmiş bitiş tarihleri, en yakın önce.
+    var expiries: [(kind: AssetExpiryKind, day: CivilDate)] {
+        AssetExpiryKind.allCases.compactMap { k in
+            let iso = k == .warranty ? warrantyEndISO : maintenanceEndISO
+            return iso.flatMap { CivilDate(iso: $0) }.map { (kind: k, day: $0) }
+        }
+        .sorted { $0.day < $1.day }
+    }
+}
+
+enum AssetExpiryKind: String, CaseIterable {
+    case warranty, maintenance
+    var title: String { self == .warranty ? "Garanti" : "Bakım anlaşması" }
+}
+
+/// Kurum dosyasındaki kayıt türü (`OrgAsset.kindRaw`).
+enum AssetKind: String, CaseIterable, Identifiable {
+    case device, circuit, line, other
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .device: "Cihaz"
+        case .circuit: "Devre"
+        case .line: "Hat"
+        case .other: "Diğer"
+        }
     }
 }
 

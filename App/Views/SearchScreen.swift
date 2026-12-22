@@ -23,9 +23,9 @@ struct SearchScreen: View {
     @State private var openItem: AgendaItem?
 
     enum StatusFilter: String, CaseIterable, Identifiable {
-        case all, open, done
+        case all, open, waiting, done
         var id: String { rawValue }
-        var title: String { switch self { case .all: "Tümü"; case .open: "Açık"; case .done: "Tamamlanan" } }
+        var title: String { switch self { case .all: "Tümü"; case .open: "Açık"; case .waiting: "Cevap bekleyen"; case .done: "Tamamlanan" } }
     }
 
     enum RangeFilter: String, CaseIterable, Identifiable {
@@ -65,6 +65,7 @@ struct SearchScreen: View {
         switch status {
         case .all: break
         case .open: if i.status != .open { return false }
+        case .waiting: if i.status != .waiting { return false }
         case .done: if i.status != .done { return false }
         }
         return inRange(i.day)

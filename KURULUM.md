@@ -41,6 +41,16 @@ Secrets şifreli saklanır; açık repoda bile kimse göremez, loglarda da gizle
 
 Bundan sonra her yeni sürüm TestFlight'ta kendiliğinden görünür.
 
+## Sürüm 0.8.0 öncesi (bir kez, birleştirmeden önce)
+
+Paylaş menüsü Apple hesabında yeni bir kimlik ister. Bu adım atlanırsa TestFlight derlemesi "profilinde App Group yok" hatasıyla durur.
+
+1. https://developer.apple.com/account/resources/identifiers/list → **+** → **App IDs** → **App** → Continue.
+2. Description: `Ajan Share`, Bundle ID: **Explicit**, `com.hafifdombilimsi.ajan.share`.
+3. Listeden **App Groups**'u işaretle, yanındaki **Configure** ile `group.com.hafifdombilimsi.ajan`'ı seç → Continue → Register.
+4. https://icloud.developer.apple.com → **CloudKit Database** → `iCloud.com.hafifdombilimsi.ajan` → **Deploy Schema Changes** → canlıya al. Beklenen eklemeler: `CD_AgendaItem` içinde `CD_waitingSinceISO`; `CD_OrgAsset` içinde `CD_warrantyEndISO`, `CD_maintenanceEndISO`, `CD_expiryReminders` (ve `_ckAsset` eşleri).
+5. Sonra `main`'e birleştir.
+
 ## 5. Faz 5 sonrası (bir kez)
 
 **iCloud şeması (TestFlight'tan önce):** Faz 5 yeni alanlar ve kayıt türleri ekledi. Sıra önemli:

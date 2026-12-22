@@ -16,6 +16,7 @@ Yol haritası ve kararlar: proje belgesinde (Ajanda iOS Uygulaması: Plan ve Yol
 | `Packages/AjandaCore` | Saf Swift: takvim günü, hafta sonu, Türkiye tatil motoru, izin hesabı, kurum etiketleri, hızlı giriş. Linux/Windows'ta da test edilir. |
 | `App` | iOS uygulaması (SwiftUI) |
 | `Widgets` | WidgetKit eklentisi |
+| `Share` | Paylaş menüsü eklentisi: seçilen metinden görev |
 | `Shared` | Uygulama ve widget'ın ortak görünümleri |
 | `project.yml` | XcodeGen proje tanımı (`.xcodeproj` repoda tutulmaz) |
 | `.github/workflows` | CI: Linux'ta core testleri, macOS'ta derleme ve TestFlight |

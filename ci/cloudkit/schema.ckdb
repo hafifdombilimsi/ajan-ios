@@ -49,6 +49,8 @@ DEFINE SCHEMA
         CD_address_ckAsset ASSET,
         CD_latitude DOUBLE,
         CD_longitude DOUBLE,
+        CD_waitingSinceISO STRING,
+        CD_waitingSinceISO_ckAsset ASSET,
         GRANT WRITE TO "_creator",
         GRANT CREATE TO "_icloud",
         GRANT READ TO "_world"
@@ -447,6 +449,12 @@ DEFINE SCHEMA
         CD_detail STRING,
         CD_detail_ckAsset ASSET,
         CD_createdAt TIMESTAMP,
+        CD_warrantyEndISO STRING,
+        CD_warrantyEndISO_ckAsset ASSET,
+        CD_maintenanceEndISO STRING,
+        CD_maintenanceEndISO_ckAsset ASSET,
+        CD_expiryReminders STRING,
+        CD_expiryReminders_ckAsset ASSET,
         GRANT WRITE TO "_creator",
         GRANT CREATE TO "_icloud",
         GRANT READ TO "_world"
