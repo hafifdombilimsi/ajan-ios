@@ -20,8 +20,9 @@ public struct SharedTask: Equatable, Sendable {
 
 public enum SharedTextParser {
     /// WhatsApp'tan kopyalanan satır başı: "[12.12.2026 14:03:11] Ali Bey: "
+    /// ("[.:]" sırası önemli: ICU "[:" ile başlayanı karakter sınıfı sanıp deseni reddeder.)
     static let chatPrefix = try! NSRegularExpression(
-        pattern: #"^\[\d{1,2}[./]\d{1,2}[./]\d{2,4},? \d{1,2}[:.]\d{2}(?:[:.]\d{2})?\] [^:]{1,60}: "#)
+        pattern: #"^\[\d{1,2}[./]\d{1,2}[./]\d{2,4},? \d{1,2}[.:]\d{2}(?:[.:]\d{2})?\] [^:]{1,60}: "#)
 
     public static let maxTitle = 100
 
